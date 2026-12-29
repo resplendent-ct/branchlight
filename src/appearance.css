@@ -1,0 +1,101 @@
+/* Screen palettes only. PDF and printed reports always use light paper. */
+@media screen{
+  :root.night{
+    color-scheme:dark;
+    --plane:#1e1e20;--paper:#252527;--bg:#202023;--chr:#2d2d30;--soft:#2c2c30;--toned:#39393d;
+    --edge:#505055;--line:#404045;--ink:#ececef;--trace-text:#f1f1f4;--sub:#bcbdc4;--mute:#b2b3bb;
+    --hint:#afb3bd;--main:#999eac;--subagent:#3795ec;--green:#73baff;--accent:#49a0ff;
+    --selection:#075cb8;--deep:#abd3ff;--mint:#173754;--tint:#223143;
+    --orange:#ffac54;--gold:#ffc075;--red:#ff9186;--sand:#402f1e;
+    --control:#434346;--raised:#5a5a5f;--stripe:#272729;--rowhover:#253b56;--wash:#ffffff12;
+    background:var(--plane);
+  }
+  .night ::selection{background:#305986;color:white}
+  .night :focus-visible{outline-color:#65afff}
+  .night #header{background:linear-gradient(#353538,#303033)}
+  .night .macnav,.night .inspect-tab,.night #app .seg,.night #dialog .seg,.night #app .section-head .seg,.night #app .focus-head .seg{background:#424246;border-color:#535359}
+  .night .mac-tab,.night .mac-tool,.night .macrow .iconbtn,.night .trace-command .iconbtn,.night .detail-commands .iconbtn,.night .inspect-head .iconbtn,.night .mini-pager .iconbtn,.night .property-set h3 .iconbtn,.night .logloc .iconbtn,.night .source-name,.night .run-length,.night .trace-command,.night .detail-tab,.night .inspect-tab button,.night #app .seg button,.night #dialog .seg button{color:#e1e1e5}
+  .night .mac-tab[aria-current],.night .inspect-tab button[aria-pressed=true],.night #app .seg button[aria-pressed=true],.night #dialog .seg button[aria-pressed=true],.night .detail-tab[aria-pressed=true]{background:#68686d;color:#fff}
+  .night .detail-tab[aria-pressed=true] span{color:white}
+  .night .mac-tab:hover:not([aria-current]),.night .inspect-tab button:hover:not([aria-pressed=true]),.night .seg button:hover:not([aria-pressed=true]):not(:disabled),.night .detail-tab:hover:not([aria-pressed=true]),.night .session-jump:hover,.night .iconbtn:hover,.night .macrow .iconbtn:hover,.night .mac-tool:hover,.night .trace-command .iconbtn:hover:not(:disabled){background:#ffffff16}
+  .night .mac-tab:not([aria-current])+.mac-tab:not([aria-current]):before,.night .hair{background:#ffffff29}
+  .night .trace-command,.night #app .titleblock{background:#28282b}
+  .night .macrow .iconbtn[aria-pressed=true],.night .session-jump>.ico:first-child{color:#68b7ff}
+  .night .source-name.attention,.night .inspect-alert{color:var(--orange)}
+  .night .clear-local{color:var(--red)}
+  .night .bench{--tone:#bebec5;--boundary:#46464a;--stroke:#535358;--guide:#a7aabb36;--cross:#ff685b;--chrome:#2c2c2f}
+  .night .ruler-tick{background:#63636a}
+  .night .ruler-tick.major{background:#92929c}
+  .night .ruler-tick.major>span,.night .mini-scale{color:#c7c7cd}
+  .night #trace-navigator,.night .overview-label,.night .inside-lanes:before,.night #inspector{background:#262628}
+  .night .overview-label:hover,.night .track-cap:hover{background:var(--wash)}
+  .night .mini-scale b{color:var(--ink)}
+  .night .mini-scroll{background:#3b3b40}
+  .night #trace-strip{fill:#9aafc9}
+  .night #trace-viewport{box-shadow:0 0 0 4000px #20202388;border-color:var(--accent)}
+  .night .summary-plot{color:#399ef3}
+  .night .lane{border-color:#343438}
+  .night .root-track{--track:#4f88fa}
+  .night .plan-track{--track:#b295f9}
+  .night .agent-track{--track:#3eaaf6}
+  .night .explore-track{--track:#2bc3a4}
+  .night .lane:nth-of-type(even){background:#dadff906}
+  .night .lane.active-lane{background:#1a304a}
+  .night .lane.active-lane .track-cap{background:#204971;color:#f3f7ff}
+  .night .active-lane .lane-name>span,.night .active-lane .lane-count{color:#d6e8ff}
+  .night .call-mark>i{box-shadow:0 0 0 .6px #14151b}
+  .night .call-mark:hover>i,.night .call-mark:focus-visible>i{box-shadow:0 0 0 1px #29292c,0 0 0 2px #dedee2}
+  .night .call-mark.chosen i{box-shadow:0 0 0 1px #202023,0 0 0 2px #ff8778}
+  .night .gap-mark i{background:#ff9a2c}
+  .night .gap-mark.chosen i{background:#ff6f31}
+  .night .idle-gap{border-color:#ef9d4b99}
+  .night .idle-gap b{background:#312b25;color:#f7b66b}
+  .night .gap-on b{background:#5c3b1c;color:#ffd8a0}
+  .night .range-band,.night .temp-select{background:#479df128;border-color:#419cf6}
+  .night .float-help,.night .tooltip,.night #toast,.night .localtoast{border-color:#5a5a5f;background:#3d3d40;color:#f2f2f5}
+  .night .detail-toolbar,.night .inspect-head,.night #dialog .dialog-head,.night #dialog .dialog-foot{background:var(--chr)}
+  .night #call-list,.night .panel{background:var(--plane)}
+  .night .logtable th,.night #app .scrolltable table th,.night #dialog .scrolltable table th{background:#2a2a2d;color:#d6d6dc;border-color:var(--line)}
+  .night .logtable th:hover{background:#37373a}
+  .night .logtable tr:nth-child(even),.night .scrolltable table tbody tr:nth-child(even){background:var(--stripe)}
+  .night .logtable tbody tr:hover,.night .scrolltable table tr[data-open]:hover td{background:var(--rowhover);color:#fff}
+  .night .logtable tbody .hot,.night .logtable tbody .hot:hover{background:var(--selection);color:white}
+  .night .property-set h3,.night .raw-usage{color:#dadadd}
+  .night .inspect-diff td:nth-child(2){color:var(--sub)}
+  .night .inspect-diff tr.watch td:last-child,.night .gap-check h3{color:var(--orange)}
+  .night .slide-on:after{background:#0006}
+  .night .bench.slide-on #inspector{box-shadow:0 0 20px #0007}
+  .night .selectbox,.night .inputbox,.night .datebox,.night #app .selectbox,.night #app .inputbox,.night #app .datebox,.night .formrow input[type=number]{background:#333336;border-color:#59595e;color:var(--ink)}
+  .night select option{background:#333336;color:var(--ink)}
+  .night input::placeholder,.night textarea::placeholder,.night .selectbox .pre,.night .barcell .amount,.night .table-main .pmark,.night .measure .prior,.night .measure.names,.night .measure.names span,.night .chart-foot,.night .finding-ratio,.night .appearance,.night .helptext,.night .mini-pager,.night .source-hint{color:var(--sub)}
+  .night #app .btn:not(.primary),.night #dialog .btn:not(.primary),.night .btn:not(.primary){background:var(--control);border-color:#5d5d61;color:var(--ink)}
+  .night #app .btn:hover:not(.primary),.night #dialog .btn:hover:not(.primary){background:var(--raised)}
+  .night .formrow input:invalid{border-color:var(--red)}
+  .night .circle,.night .circle.b,.night .tag,.night .badgecount,.night .op-clear,.night .chartpair .track,.night .progress{background:#3b3b40;color:var(--ink)}
+  .night .chip[aria-pressed=true],.night .circle.b,.night .tag.data,.night .drop .big-icon,.night .balanced,.night .op-clear{background:var(--mint);color:#9bccff}
+  .night .plot text,.night .plot .plot-ver{fill:var(--sub)}
+  .night .plot .plot-amount{fill:var(--ink)}
+  .night #app .plot .guide,.night .plot .divider,.night .plot .xaxis{stroke:var(--line)}
+  .night .plot .bar .hoverbg{fill:#283746}
+  .night .measure>span:first-child{color:var(--ink)}
+  .night button.measure:hover,.night .drawer .kv-grid{background:#2c2c30}
+  .night #app .measure[aria-pressed=true]{background:#1f4061;color:#cfe7ff}
+  .night #app .measure[aria-pressed=true] span{color:#cfe7ff}
+  .night .change{color:#ff9d84}
+  .night .change.down{color:#65dbba}
+  .night .change.flat{color:var(--sub)}
+  .night #app .finding,.night .review-heading{background:var(--stripe)}
+  .night .scrolltable{scrollbar-color:#626268 transparent}
+  .night .checkline,.night #app .infobox,.night .infobox,.night .codebox,.night #app .codebox,.night .dialog-in .report,.night #dialog #trace-note{color:#d9dae2;background:#2d2d31}
+  .night .codebox,.night #app .codebox,.night .dialog-in .report,.night #dialog #trace-note{background:#1c1c1f;border-color:var(--line)}
+  .night #app .warnbox,.night #app .reject,.night .warnbox,.night .checkline.warn,.night .tag.demo,.night .source-hint{color:#ffca86;background:#3b2e20;border-color:#5c4328}
+  .night .drop{background:#222b37;border-color:#648cb7}
+  .night .dropcover{background:#192636f8}
+  .night #dialog{background:#272729;color:var(--ink);box-shadow:0 15px 44px #0007}
+  .night #dialog::backdrop{background:rgb(0 0 0 / .35)}
+  .night .paper-preview,.night .paper-name,.night .paper-preview .paper-range{color:var(--ink)}
+  .night #dialog .paper-preview h3,.night .paper-name{border-color:var(--edge)}
+}
+.skin-select{font:inherit;font-size:12px;background:var(--plane);color:var(--ink);border:1px solid var(--edge);border-radius:5px;padding:3px 6px;max-width:55%}
+.skin-line{display:flex;align-items:center;justify-content:space-between;font-weight:540;gap:12px;padding:0 0 11px;margin-bottom:15px;border-bottom:1px solid var(--line)}
+@media print{.skin-line{display:none}}

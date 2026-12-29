@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; worker-src blob:; img-src data: blob:; connect-src 'none'; font-src data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Branchlight · Claude Code</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2210%22%20fill%3D%22%23252b35%22%2F%3E%3Cg%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M8%2012h10m5%200h6%22%20stroke%3D%22%2360c4ff%22%2F%3E%3Cpath%20d%3D%22M12%2020h9m5%200h6%22%20stroke%3D%22%2357dec3%22%2F%3E%3Cpath%20d%3D%22M8%2028h5m5%200h9%22%20stroke%3D%22%23ffaf51%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M23%206h6l-3%204v25%22%20stroke%3D%22%23fff%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E">
+  <style>@@STYLE@@</style>
+</head>
+<body>
+  <noscript>Branchlight 需要启用 JavaScript 才能在本地解析 JSONL。Enable JavaScript to inspect logs locally.</noscript>
+  <header id="header"></header>
+  <main id="app"></main>
+  <footer id="footer"></footer>
+  <div class="dropcover" id="dropcover" hidden></div>
+  <div class="tooltip" role="tooltip" id="tip" hidden></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <div id="err" role="alert" hidden></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <input id="files" hidden type="file" multiple accept=".jsonl">
+  <input id="folders" hidden type="file" webkitdirectory multiple>
+  <script id="notices" type="text/plain">@@NOTICES@@</script>
+  <script id="engine">@@ENGINE@@</script>
+  <script id="demo">@@DEMO@@</script>
+  <script id="guard" type="text/plain">@@GUARD@@</script>
+  <script>@@REPORT@@</script>
+  <script>@@UI@@</script>
+</body>
+</html>

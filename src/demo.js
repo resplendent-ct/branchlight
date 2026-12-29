@@ -1,0 +1,69 @@
+// Deterministic, fully synthetic fixture. It uses the same transcript reader as real input.
+function sampleLogs() {
+  let seed=14411,serial=0,tool=0,session=0;
+  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const range=(lo,hi)=>lo+Math.floor(rnd()*(hi-lo+1));
+  const files=[];
+  const pattern=[2,3,1,3,2,4,2,3,6,4,8,5,12,7];
+  const projects=['atlas-api','studio-web','orbit-ios'];
+  for(let d=0;d<14;d++){
+    const b=d>=7,version=b?'2.1.346':'2.1.337';
+    for(let run=0;run<2;run++){
+      const start=Date.UTC(2026,11,7+d,run?14:8,range(0,40));
+      const count=run?range(0,b?3:2):pattern[d];
+      const project=projects[(d+run+1)%3];
+      const sid='demo-'+String(++session).padStart(3,'0');
+      const base={sessionId:sid,version,cwd:'/example/'+project};
+      function thread(aid,n,start,mode,actor=''){
+        let t=start,context=range(16000,34000),prompt=sid+'-q1';
+        const lines=[], out=[];
+        const info={...base,isSidechain:!!aid,...(aid?{agentId:aid,attributionAgent:actor}:{})};
+        const push=(type,data)=>lines.push({...info,type,timestamp:new Date(t).toISOString(),...data});
+        push('user',{promptId:prompt,message:{role:'user',content:'Synthetic example'}});
+        const model=aid&&mode%3===2?'claude-sonnet-5-5':'claude-opus-5-5';
+        const ttl=aid?'5m':'1h';
+        let left=count;
+        for(let i=0;i<n;i++){
+          const idle=aid&&b&&mode%4!==2&&(i===4||i===10||i===15);
+          t+=idle?range(326000,700000):range(14000,49000);
+          if(!aid&&i===9){prompt=sid+'-q2';push('user',{promptId:prompt,message:{role:'user',content:'Next synthetic turn'}});t+=2000;}
+          const fresh=range(300,1900), w=i===0?context:idle?context+fresh:fresh;
+          const r=i===0||idle?0:context;context=r+w;
+          const usage={input_tokens:range(8,120),output_tokens:range(120,1130),cache_read_input_tokens:r,cache_creation_input_tokens:w,cache_creation:{ephemeral_5m_input_tokens:aid?w:0,ephemeral_1h_input_tokens:aid?0:w}};
+          const blocks=[];
+          if(!aid && left && (i===1||i===4||i===10)){
+            const batch=i===1?Math.ceil(count*.55):i===4?Math.min(2,left):left;
+            for(let j=0;j<batch;j++){
+              const id='toolu_demo_'+(++tool),kind=['Explore','Plan','general-purpose'][tool%3];
+              blocks.push({type:'tool_use',id,name:'Agent',input:{subagent_type:kind}});
+              out.push({id,kind,start:t+range(500,2500),mode:tool,prompt});
+              left--;
+            }
+          }
+          if(!aid&&b&&run===0&&d%3===0&&i===12)blocks.push({type:'tool_use',id:'workflow_'+d,name:'Workflow',input:{}});
+          if(!blocks.length)blocks.push({type:'text',text:'Sample'});
+          const id='msg_demo_'+(++serial);
+          blocks.forEach((block,k)=>push('assistant',{requestRef:'req_'+id,apiBlockIndex:k,promptCacheRequested:ttl,turnPromptId:prompt,
+            message:{role:'assistant',id,model,usage,content:[block]}}));
+        }
+        files.push({name:project+'/'+(aid?sid+'/subagents/agent-'+aid:sid)+'.jsonl',lines});
+        return out;
+      }
+      const tasks=thread('',range(14,22),start,0);
+      for(const job of tasks){
+        thread('a'+job.mode,range(b?10:6,b?18:11),job.start,job.mode,job.kind);
+        for(const rec of files.at(-1).lines){
+          if(rec.promptId)rec.promptId=job.prompt;
+          if(rec.turnPromptId)rec.turnPromptId=job.prompt;
+        }
+      }
+    }
+  }
+  return files;
+}
+function demoData(engine){
+  const c=engine.newCollector();
+  for(const f of sampleLogs()){c.begin(f.name);for(const row of f.lines)c.accept(row);}
+  return c.finish();
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={sampleLogs,demoData};

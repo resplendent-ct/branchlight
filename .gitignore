@@ -1,0 +1,24 @@
+# Local build output
+.DS_Store
+*.app/
+Branchlight.html
+node_modules/
+__pycache__/
+*.pyc
+.cache/
+*.log
+*.env
+.env.*
+.claude/
+
+# Only the labelled, synthetic seven-line fixture belongs in git.
+*.jsonl
+!examples/issue-120261/agent-cache-check.jsonl
+examples/mock-projects/
+examples/team/
+examples/*.json
+examples/*-en.md
+examples/*-zh.md
+branchlight-*.json
+branchlight-*.md
+branchlight_*.py

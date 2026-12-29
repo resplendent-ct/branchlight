@@ -1,0 +1,5 @@
+PASS cap=None observe=False tool requests=2 matches=0 child logs=2 calls=4 cache writes=18000 reference USD=0.07755
+PASS cap=0 observe=False tool requests=2 matches=2 child logs=0 calls=2 cache writes=5400 reference USD=0.02327
+PASS cap=1 observe=False tool requests=2 matches=1 child logs=1 calls=3 cache writes=10800 reference USD=0.04653
+PASS cap=2 observe=False tool requests=2 matches=0 child logs=2 calls=4 cache writes=18000 reference USD=0.07755
+PASS cap=1 observe=True tool requests=2 matches=1 child logs=2 calls=4 cache writes=18000 reference USD=0.07755
