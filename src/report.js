@@ -292,6 +292,83 @@ function review(reports,language='zh'){
 
 
 // The copyable note for an individual event or time selection is rebuilt from numbers.
+function ttlName(code,lang='en'){
+  const cn=lang==='zh';
+  switch(code){
+    case '5m':return cn?'5 分钟':'5 min';
+    case '1h':return cn?'1 小时':'1 h';
+    case 'mixed':return cn?'混合':'Mixed';
+    case 'conflict':return cn?'冲突':'Conflict';
+    case 'none':return cn?'无写入':'No write';
+    default:return cn?'未知':'Unknown';
+  }
+}
+
+function inputLabel(relation,lang){
+  const zh=lang==='zh';
+  return relation==='same'?(zh?'同一轮输入':'Same input'):relation==='different'?(zh?'不同轮输入':'Different inputs'):
+    (zh?'输入关系未知':'Unknown input relation');
+}
+
+// Only emit numbers, bounded categories and labels. Keep filenames, time of
+// day, model, type, IDs and all text from the transcript out of the note.
+function launchNote(rows,selected,synthetic=false,lang='en'){
+  const prev=E.ttlComparisons(rows).get(selected);
+  if(!prev)return '';
+  const t=(zh,en)=>lang==='zh'?zh:en;
+  const label=code=>ttlName(code,lang);
+  const request=(r,name)=>{
+    const m=r.controls,counts=m?[m.implicit,m.five,m.hour].map(fmt):['—','—','—'];
+    const written=r.presence&8||(r.presence&48)===48?fmt(r.w):'—';
+    return '| '+[name,label(r.ttl),...counts,label(r.hint),written,label(r.written)].join(' | ')+' |';
+  };
+  return [
+    '# Branchlight · '+t('子代理首次请求','First subagent requests')+(synthetic?t('（合成示例）',' (synthetic sample)'):''),
+    '',
+    t('同一会话、项目、代理类型、模型、速度和版本。','Same session, project, agent type, model, speed and version. ')+
+      inputLabel(selected.changeInput,lang)+t('。','. ')+
+      t('两次请求起点相隔 ','Request starts were ')+fmt(selected.start-prev.start)+t(' 毫秒。',' ms apart.'),
+    '',
+    t('| 轨道 | 请求 TTL | 默认标记 | 显式 5 分钟 | 显式 1 小时 | promptCacheRequested | 写入 token | 写入 TTL |',
+      '| Track | Request TTL | Default markers | Explicit 5m | Explicit 1h | promptCacheRequested | Tokens written | Write TTL |'),
+    '|---|---|---:|---:|---:|---|---:|---|',
+    request(prev,t('前一条','Earlier')),request(selected,t('后一条','Later')),'',
+    t('仅比较两条轨道的首个已记录调用。起点取自 api-request。默认标记是未指定 ttl 的 ephemeral。写入量为零时无法验证写入时长。',
+      'First observed calls on two tracks, timed by api-request. Default markers are ephemeral without a ttl. Zero writes cannot confirm a write TTL.'),''
+  ].join('\n');
+}
+
+function ttlNote(rows,lang='en'){
+  const t=(zh,en)=>lang==='zh'?zh:en,q=E.ttlStats(rows);
+  if(!q.calls)return [];
+  const label=k=>ttlName(k,lang);
+  const out=[
+    t('### 请求和写入的缓存时长','### Requested and written TTL'), '',
+    t('下表按调用次数计。请求时长来自 cacheControl，缺失时参考 promptCacheRequested。写入时长来自 cache_creation。','Counts are calls. Request TTL comes from cacheControl, with promptCacheRequested as a fallback. Write TTL comes from cache_creation.'),
+    '',
+    '| '+[t('请求 ＼ 写入','Request ＼ Write'),...E.writeKeys.map(label)].join(' | ')+' |',
+    '|---|---:|---:|---:|---:|---:|'
+  ];
+  for(const key of E.requestKeys){
+    const m=q.matrix[key];
+    if(E.writeKeys.some(w=>m[w]))out.push('| '+[label(key),...E.writeKeys.map(w=>fmt(m[w]))].join(' | ')+' |');
+  }
+  out.push('',t(`有效请求标记 ${fmt(q.markers)} 次，仅有助手记录 ${fmt(q.hintOnly)} 次，请求记录冲突 ${fmt(q.conflicts)} 次。请求与写入时长不符 ${fmt(q.opposite)} 次。零写入无法验证写入时长。`,
+    `Usable request markers · ${fmt(q.markers)}. Assistant field only · ${fmt(q.hintOnly)}. Request conflicts · ${fmt(q.conflicts)}. Mismatches · ${fmt(q.opposite)}. Zero writes cannot confirm a write TTL.`),'');
+  const groupsByInput=['same','different','unknown'].filter(k=>q.comparisons[k]);
+  if(groupsByInput.length)out.push(
+    t('| 相邻轨道的首次请求 | 可比较 | 请求 TTL 变化 |','| First calls on successive tracks | Comparable pairs | Request TTL changed |'),
+    '|---|---:|---:|',
+    ...groupsByInput.map(k=>`| ${inputLabel(k,lang)} | ${fmt(q.comparisons[k])} | ${fmt(q.changes[k])} |`),'');
+  const groups=E.requestKeys.filter(k=>q.prior[k].pairs);
+  if(groups.length)out.push(
+    t('| 上次请求 TTL | 5 至不足 60 分钟的间隔 | 其中时间为估算 | 其中疑似重写 |',
+      '| Prior request TTL | Gaps in [5 min, 1 h) | Estimated gaps | Possible rewrites |'),
+    '|---|---:|---:|---:|',
+    ...groups.map(k=>{const b=q.prior[k];return `| ${label(k)} | ${fmt(b.pairs)} | ${fmt(b.estimated)} | ${fmt(b.rewrites)} |`;}),'');
+  return out;
+}
+
 // Never use text from the DOM, a path, a project label or any identifier supplied in a log.
 function excerpt(rows,focus,begin,end,origin,isDemo,language='zh',loggedOnly=false){
   if(!Array.isArray(rows)||!rows.length)return '';
@@ -304,7 +381,6 @@ function excerpt(rows,focus,begin,end,origin,isDemo,language='zh',loggedOnly=fal
     return (hours?hours+':':'')+p(Math.floor(secs/60)%60)+':'+p(secs%60)+'.'+String(Math.floor(x%1000)).padStart(3,'0');
   };
   const displayModel=r=>E.modelKey(r.model)?E.displayModel(r.model):t('未标明','Unlisted');
-  const ttl=r=>r.conflict?'—':r.five&&r.hour?t('混合','Mixed'):r.five?'5 min':r.hour?'1 h':'—';
   const val=(r,k)=>r.presence&(1<<({i:0,o:1,r:2,w:3})[k])||k==='w'&&(r.presence&48)?num(r[k]):'—';
   const out=['# Branchlight · '+t('调用复核','Trace review')+(isDemo?t('（模拟数据）',' (synthetic sample)'):''),''];
   if(focus){
@@ -316,11 +392,11 @@ function excerpt(rows,focus,begin,end,origin,isDemo,language='zh',loggedOnly=fal
       '| '+t('回复 → 请求','Reply → request')+' | '+at(selected.idleGap)+(selected.idleGap!=null&&selected.clock!=='api'?t('（估算）',' (estimated)'):'')+' |',
       '| '+t('回复 → 回复','Reply → reply')+' | '+at(selected.replyGap)+' |');
     if(before&&selected.interval==null)out.push('',t('缺少可用的请求间隔，不计入复用试算。','Request gap unavailable. Excluded from reuse modeling.'));
-    out.push('',t('| 记录 | 模型 | 输入 | 读取 | 写入 | 输出 | 写入时长 |','| Event | Model | Input | Read | Write | Output | TTL |'),
-      '|---|---|---:|---:|---:|---:|---|');
+    out.push('',t('| 记录 | 模型 | 输入 | 读取 | 写入 | 输出 | 请求 TTL | 写入 TTL |','| Event | Model | Input | Read | Write | Output | Request TTL | Write TTL |'),
+      '|---|---|---:|---:|---:|---:|---|---|');
     for(const r of rows.slice(-2)){
       out.push('| '+[r===selected?t('本次','Selected'):t('上次','Previous'),displayModel(r),
-        val(r,'i'),val(r,'r'),val(r,'w'),val(r,'o'),ttl(r)].join(' | ')+' |');
+        val(r,'i'),val(r,'r'),val(r,'w'),val(r,'o'),ttlName(r.ttl,language),ttlName(r.written,language)].join(' | ')+' |');
     }
     if(selected.rewrite)out.push('',t('读写量符合疑似重写条件。','Read and write counts suggest a possible rewrite.')+
       (selected.candidate&&!E.candidateTokens(selected,loggedOnly)?t('已排除估算时间。',' Estimated timing excluded from the model.'):
@@ -366,7 +442,7 @@ function gapNote(rows,synthetic=false,lang='en',all=false,filtered=false,loggedO
       t('共 '+fmt(total.calls)+' 次子代理调用。',fmt(total.calls)+(total.calls===1?' subagent call.':' subagent calls.')),
     '',
     t(`相邻调用 ${fmt(s.pairs)} 对。按用量发现 ${fmt(s.rewrites)} 次疑似重写，其中 ${fmt(s.request.shortRewrites)} 次请求间隔不足 5 分钟，${fmt(s.request.longRewrites)} 次至少 1 小时，${fmt(s.untimedRewrites)} 次缺少请求间隔。`,
-      `${fmt(s.pairs)} adjacent pairs. Token counts suggest ${fmt(s.rewrites)} possible rewrites. By request gap, ${fmt(s.request.shortRewrites)} fell below 5 min, ${fmt(s.request.longRewrites)} at or above 1 h and ${fmt(s.untimedRewrites)} had unknown timing.`),
+      `${fmt(s.pairs)} adjacent ${s.pairs===1?'pair':'pairs'}. Token counts suggest ${fmt(s.rewrites)} possible ${s.rewrites===1?'rewrite':'rewrites'}. By request gap, ${fmt(s.request.shortRewrites)} fell below 5 min, ${fmt(s.request.longRewrites)} at or above 1 h and ${fmt(s.untimedRewrites)} had unknown timing.`),
     '',
     t('| 计时方式 | 可计算 | ≥ 5 分钟 | ≥ 1 小时 | 疑似重写 / 5 至不足 60 分钟 |','| Clock | Known | ≥ 5 min | ≥ 1 h | Possible rewrites / gaps in [5 min, 1 h) |'),
     '|---|---:|---:|---:|---:|',
@@ -377,6 +453,7 @@ function gapNote(rows,synthetic=false,lang='en',all=false,filtered=false,loggedO
       `Request gaps from two linked api-request entries · ${fmt(s.recorded)}. Estimated from user or tool-result records · ${fmt(s.estimated)}. Unknown · ${fmt(s.missing)}. Pairs where request and reply gaps fall in different buckets · ${fmt(s.disagree)}.`),
     '',
     ...(loggedOnly?[t('仅将两次请求均有匹配记录的写入纳入试算。估算间隔仍计入上表。','Only pairs with two linked request records qualify for reuse. The table above still includes estimated gaps.'),'']:[]),
+    ...ttlNote(rows,lang),
     t('| 按请求间隔试算 | 数量 |','| Reuse model by request gap | Count |'),
     '|---|---:|',
     ...[
@@ -418,7 +495,7 @@ function gapNote(rows,synthetic=false,lang='en',all=false,filtered=false,loggedO
   return out.join('\n')+'\n';
 }
 
-  const api={trackName,gapNote,excerpt,pack,validate,markdown,combined,team,plan,usePlan,matched,review};
+  const api={ttlName,ttlNote,launchNote,trackName,gapNote,excerpt,pack,validate,markdown,combined,team,plan,usePlan,matched,review};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(scope)scope.BranchReport=api;
 })(typeof self==='object'?self:globalThis);

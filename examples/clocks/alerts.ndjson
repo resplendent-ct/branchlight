@@ -1,0 +1,1 @@
+{"event":"possible-rewrite","synthetic":true,"file":"F001","line":8,"requestGapMs":305001,"estimated":false,"previousRequestTTL":"unknown","requestTTL":"unknown","writtenTTL":"5m","priorCachedTokens":24000,"readTokens":0,"writeTokens":24000}

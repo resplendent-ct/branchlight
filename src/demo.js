@@ -43,7 +43,8 @@ function sampleLogs() {
           if(!aid&&b&&run===0&&d%3===0&&i===12)blocks.push({type:'tool_use',id:'workflow_'+d,name:'Workflow',input:{}});
           if(!blocks.length)blocks.push({type:'text',text:'Sample'});
           const id='msg_demo_'+(++serial);
-          push('api-request',{id:'req_'+id,timestamp:new Date(t-1200).toISOString()});
+          push('api-request',{id:'req_'+id,timestamp:new Date(t-1200).toISOString(),
+            cacheControl:[{path:['system',0],value:{type:'ephemeral',...(ttl==='1h'?{ttl}:{})}}]});
           blocks.forEach((block,k)=>push('assistant',{requestRef:'req_'+id,apiBlockIndex:k,promptCacheRequested:ttl,turnPromptId:prompt,
             message:{role:'assistant',id,model,usage,content:[block]}}));
         }
@@ -101,4 +102,42 @@ function clockDemo(engine){
   for(const entry of file.lines)c.accept(entry);
   return c.finish();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={sampleLogs,demoData,clockDemo,clockSample};
+
+// Synthetic requests only. The first four children have zero writes.
+// The remaining calls exercise mixed, incomplete and conflicting evidence.
+function ttlSample(){
+  const start=Date.UTC(2026,11,21,12),iso=ms=>new Date(start+ms).toISOString();
+  const lines=[],base={branchlightSyntheticFixture:true,sessionId:'synthetic-ttl',version:'2.1.354',
+    cwd:'/synthetic/ttl',isSidechain:true};
+  function call(ms,agentId,kind,markers,hint,read,five,hour,total=five+hour){
+    const promptId=ms<67030?'input-1':ms<80000?'input-2':'input-3';
+    const info={...base,agentId,attributionAgent:kind},ref='ttl-'+(lines.length+1);
+    const req={...info,type:'api-request',id:ref,timestamp:iso(ms)};
+    if(markers)req.cacheControl=markers.map((ttl,i)=>({path:['system',i],value:{type:'ephemeral',...(ttl?{ttl}:{})}}));
+    const usage={input_tokens:10,output_tokens:3,cache_read_input_tokens:read,cache_creation_input_tokens:total};
+    if(five!=null)usage.cache_creation={ephemeral_5m_input_tokens:five,ephemeral_1h_input_tokens:hour};
+    lines.push(req,{...info,promptId,type:'assistant',timestamp:iso(ms+7),requestRef:ref,...(hint?{promptCacheRequested:hint}:{}),
+      message:{role:'assistant',id:'msg-'+ref,model:'claude-sonnet-4-6',usage}});
+  }
+  call(0,'probe-1','cache-probe',['','',''],'5m',0,0,0);
+  call(4000,'probe-2','cache-probe',['','',''],'5m',0,0,0);
+  call(67000,'probe-3','cache-probe',['','',''],'5m',0,0,0);
+  call(67030,'probe-4','cache-probe',['1h','1h','1h'],'1h',0,0,0);
+  call(80000,'build','build',[''],'5m',0,24000,0);
+  call(87000,'review','review',['1h'],'1h',0,0,16000);
+  call(385000,'build','build',['5m'],null,0,24000,0);
+  call(393000,'review','review',['1h'],'1h',16000,0,230);
+  call(400000,'build','build',['1h',''],'1h',23000,400,600);
+  call(410000,'review','review',['1h'],'1h',15000,800,0);
+  call(420000,'build','build',[''],'1h',21000,130,0);
+  call(430000,'review','review',null,'1h',15000,0,200);
+  call(450000,'build','build',null,null,18000,null,null,160);
+  return {name:'agent-ttl-check.jsonl',lines};
+}
+function ttlDemo(engine){
+  const file=ttlSample(),c=engine.newCollector();
+  c.begin(file.name);
+  for(const entry of file.lines)c.accept(entry);
+  return c.finish();
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={sampleLogs,demoData,clockDemo,clockSample,ttlSample,ttlDemo};

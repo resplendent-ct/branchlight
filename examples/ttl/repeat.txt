@@ -1,0 +1,37 @@
+116 trials, 520 fresh child requests. macOS arm64, CLI 2.1.354, 2.1.358.
+2.1.354    260 requests    147 requested 1h
+2.1.358    260 requests    147 requested 1h
+Each cell gives a count, the body revision and the requested TTL. A is the original body.
+Only "file" changes the body to B. "settings" changes the user setting only.
+5m = three bare ephemeral markers. 1h = three explicit 1h markers. The stub reported zero writes.
+Times are since the edit. "next" = next input in the same process. "restart" = new -p process.
+In read-first trials, the parent Read returned B before each of the two launches. No baseline launch.
+
+mode                 agent    edit       before    +4s       +67s      +305s     next      restart
+turn                 project  file       6 A/5m    6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+turn                 user     file       6 A/5m    6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+turn                 project  ttl        6 A/5m    6 A/5m    6 A/5m    -         6 A/1h    6 A/1h
+turn                 project  settings   6 A/5m    6 A/1h    6 A/1h    -         6 A/1h    6 A/1h
+terminal-turn        project  file       6 A/5m    6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+terminal-turn        user     file       6 A/5m    6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+terminal-turn        project  ttl        6 A/5m    6 A/5m    6 A/5m    -         6 A/1h    6 A/1h
+terminal-turn        project  settings   6 A/5m    6 A/1h    6 A/1h    -         6 A/1h    6 A/1h
+inputs               project  file       6 A/5m    6 A/5m    6 B/1h    -         -         6 B/1h
+inputs               user     file       6 A/5m    6 A/5m    6 B/1h    -         -         6 B/1h
+inputs               project  ttl        6 A/5m    6 A/5m    6 A/1h    -         -         6 A/1h
+inputs               project  settings   6 A/5m    6 A/1h    6 A/1h    -         -         6 A/1h
+terminal             project  file       6 A/5m    6 B/1h    6 B/1h    -         -         6 B/1h
+terminal             user     file       6 A/5m    6 B/1h    6 B/1h    -         -         6 B/1h
+terminal             project  ttl        6 A/5m    6 A/1h    6 A/1h    -         -         6 A/1h
+terminal             project  settings   6 A/5m    6 A/1h    6 A/1h    -         -         6 A/1h
+tool                 project  file       4 A/5m    4 A/5m    -         4 A/5m    4 B/1h    4 B/1h
+tool                 project  settings   4 A/5m    4 A/1h    -         4 A/1h    4 A/1h    4 A/1h
+read-first           project  file       -         6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+terminal-read-first  project  file       -         6 A/5m    6 A/5m    -         6 B/1h    6 B/1h
+
+Time between the last same-input probe and the next input’s probe (project file edit)
+turn                 22 to 24 ms across 6 trials
+terminal-turn        1030 to 1123 ms across 6 trials
+tool                 23 to 25 ms across 4 trials
+read-first           24 to 45 ms across 6 trials
+terminal-read-first  1078 to 1145 ms across 6 trials

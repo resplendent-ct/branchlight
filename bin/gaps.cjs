@@ -12,6 +12,7 @@ function help() {
     'Scans only the paths you supply. Skips symbolic links and hidden children.',
     'Includes all imported subagent calls. Use --json for numeric totals.',
     'Use --logged-only to exclude estimated gaps from the reuse model only.',
+    'See ttl.matrix for request vs. write counts and ttl.prior for 5–60 min gaps by prior TTL.',
     'Example: node bin/gaps.cjs examples/clocks'
   ].join('\n');
 }
@@ -75,6 +76,7 @@ async function main(argv) {
     possibleRewrites: clocks.rewrites,
     possibleRewritesInWindow: gaps.flagged,
     clocks,
+    ttl: E.ttlStats(rows),
     eligibleEvents: gaps.eligible,
     candidateWriteTokens: model.eligible,
     priced5mWriteTokens: model.w,

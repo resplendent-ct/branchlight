@@ -8,6 +8,8 @@ def loopback_env(home,cfg,root,srv):
 
 class Mock(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
+    def before_message(self,server,it,emit):
+        pass
     def json(self,v):
         b=dump(v).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
     def reply(self,s,it,t,v):
@@ -37,6 +39,7 @@ class Mock(BaseHTTPRequestHandler):
         self.send_response(200);self.send_header('Content-Type','text/event-stream');self.send_header('Cache-Control','no-cache');self.end_headers()
         def emit(typ,**kwargs):
             self.wfile.write(('event: '+typ+'\ndata: '+dump({'type':typ,**kwargs})+'\n\n').encode());self.wfile.flush()
+        self.before_message(s,it,emit)
         emit('message_start',message=dict(msg,content=[],stop_reason=None,usage=dict(usage,output_tokens=1)))
         for i,b in enumerate(blocks):
             istext=b['type']=='text';emit('content_block_start',index=i,content_block=dict(b,text='') if istext else dict(b,input={}))

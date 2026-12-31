@@ -195,7 +195,7 @@ body:not([data-page=trace]) #app{padding-bottom:calc(var(--foot-h) + 30px)}
 #bench .attribute dd{max-width:75%;font-size:11.5px;color:var(--hard)}
 #bench .attribute dt{color:var(--faint)}
 #bench .pair-grid .attribute dd{background:var(--recess);padding:2px 6px;border-radius:2px;box-shadow:inset 0 1px 1px #0002;border:1px solid var(--box);font-size:11px;min-width:0;flex:1;text-align:right;max-width:100%;line-height:14px;overflow-wrap:anywhere}
-#bench .pair-grid .gap-slot{grid-column:1/-1}
+#bench .pair-grid :is(.gap-slot,.ttl-source){grid-column:1/-1}
 #bench .pair-grid .attribute:nth-child(odd) dt{min-width:48px}
 #bench .pair-grid .attribute:nth-child(even) dt{min-width:46px}
 #bench .pair-grid .step-back{font-size:11px;line-height:14px;color:var(--flag)}
@@ -327,7 +327,7 @@ body:not([data-page=trace]) #app{padding-bottom:calc(var(--foot-h) + 30px)}
 #bench .inspect-head{background:var(--rack)}
 #bench .pair-grid .attribute:nth-child(even) dt{min-width:28px}
 #bench .pair-grid .attribute:nth-child(odd) dt{min-width:51px}
-#bench .pair-grid .gap-slot dd{flex:0 1 auto;padding:0;background:none;box-shadow:none;border:none}
+#bench .pair-grid :is(.gap-slot,.ttl-source) dd{flex:0 1 auto;padding:0;background:none;box-shadow:none;border:none}
 #bench .pair-grid .gap-slot .step-back{display:inline-flex;justify-content:flex-start;vertical-align:middle}
 #bench .pair-grid .utc-slot dd{white-space:nowrap}
 #bench .pair-grid .attribute dd{line-height:15px}
@@ -368,7 +368,7 @@ body #toast{bottom:calc(var(--foot-h) + 12px)}
   #bench .properties.pair-grid{grid-template-columns:1fr;gap:2px}
   #bench .pair-grid .attribute{display:grid;grid-template-columns:auto 124px}
   #bench .pair-grid .attribute dd{justify-self:stretch}
-  #bench .pair-grid .gap-slot dd{justify-self:end}
+  #bench .pair-grid :is(.gap-slot,.ttl-source) dd{justify-self:end}
   #bench .inspect-head .inspect-tab button{padding-inline:8px}
 }
 @container monitor (max-width: 700px){
@@ -929,7 +929,7 @@ body[data-page=team] #app{padding-bottom:var(--foot-h)}
 .clock-strict input {accent-color:var(--channelB);width:14px;height:14px;margin:0;cursor:pointer}
 .clock-excluded {margin-left:auto;font:11px var(--mono);color:var(--faint)}
 .clock-strict:has(input:checked) .clock-excluded {color:var(--console-gap)}
-.clock-tools {margin-top:auto;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 13px}
+.clock-tools {margin-top:auto;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:9px 13px}
 #app .clock-tools button {font-size:11.5px}
 #app .kind-picker {display:flex;align-items:center;justify-content:space-between;margin:7px 14px 0;font-size:12px;gap:7px}
 #app .kind-picker select {max-width:62%;min-width:0;height:23px;border:1px solid var(--box);border-radius:3px;background:var(--recess);color:var(--hard);padding:0 4px;font-size:12px}
@@ -1035,4 +1035,85 @@ body[data-page=team] #app{padding-bottom:var(--foot-h)}
   #dialog .timing-lines table tbody td {font-size:11px}
   #dialog .timing-lines table tbody td:nth-child(2){text-align:right}
 }
+}
+
+@media screen{
+  #app .cache-views .seg{border:1px solid var(--box);background:var(--recess);padding:2px;display:flex}
+  #app .cache-views .seg button{font-size:12px;min-height:20px;white-space:nowrap}
+  #app .cache-views .seg button:not([aria-pressed=true]){background:none;color:var(--norm)}
+  #app .cache-views .seg button[aria-pressed=true]{background:var(--lit);color:var(--hard)}
+  #app .titleblock:has(.cache-views){padding-block:4px}
+  #app .titleblock:has(.cache-views)>div{align-items:center}
+  #bench .pair-grid .ttl-source dd{white-space:normal;text-align:right;line-height:1.35}
+  #bench .ttl-origin{color:var(--faint);font-size:11px}
+  #bench .ttl-warning{color:var(--console-gap)}
+  #dialog .ttl-lines table tbody span{display:block;line-height:1.3;font-family:var(--mono);font-size:10.5px;overflow-wrap:anywhere;color:var(--faint)}
+  #dialog .ttl-lines table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:6px 8px;font-size:11.5px}
+  #dialog .ttl-lines table{table-layout:fixed;width:100%}
+  #dialog .ttl-lines table th:nth-child(1){width:11%}
+  #dialog .ttl-lines table th:nth-child(2){width:13%}
+  #dialog .ttl-lines table th:nth-child(4){width:29%}
+  .ttl-console{grid-template-columns:clamp(253px,21vw,345px) minmax(419px,1.1fr) minmax(380px,1fr)}
+  .ttl-console .variant-editor,.ttl-matrix,.ttl-prior{display:flex;flex-direction:column;min-width:0;background:var(--shell)}
+  .ttl-console .clock-tools{flex-wrap:wrap}
+  .ttl-matrix{border-right:3px solid var(--box)}
+  .ttl-console .desk-band span{font-size:11.5px;color:var(--faint)}
+  #app .ttl-console .scrolltable table{width:100%;border-collapse:collapse}
+  #app .ttl-console .scrolltable table :is(td,th){padding:5px 9px;text-align:right;height:29px;min-width:42px;border-bottom:1px solid var(--dimline);font:11.5px/1.25 var(--mono);color:var(--hard);white-space:nowrap}
+  #app .ttl-console .scrolltable table th{font-family:inherit;font-weight:400;color:var(--norm);background:var(--recess)}
+  #app .ttl-console .scrolltable table th:first-child{padding-left:13px;text-align:left}
+  #app .ttl-console .scrolltable table :is(td,th):last-child{padding-right:13px}
+  #app .ttl-console .scrolltable table tbody th{background:var(--rack)}
+  #app .ttl-console .scrolltable table td{background:var(--shell)}
+  #app .ttl-console .scrolltable table tr:hover td{background:var(--bar)}
+  #app .ttl-cell{display:inline-block;background:none;border:none;border-radius:2px;padding:4px 6px;min-width:32px;margin:-3px -6px;font:500 12px var(--mono);text-align:right;color:var(--flag)}
+  #app .ttl-cell[aria-pressed=true],#app .ttl-cell:hover{background:var(--lit);color:var(--hard);box-shadow:inset 0 -2px var(--console-gap)}
+  #app .ttl-cell span,#app .ttl-zero{color:var(--faint);font-weight:400}
+  #app .ttl-cell:is([aria-pressed=true],:hover) span{color:var(--hard)}
+  #app .ttl-opposite .ttl-cell,#app .ttl-watch td:is(.ttl-request,.ttl-written){color:var(--console-gap)}
+  #app .ttl-prior .ttl-rate{position:relative;width:20%}
+  #app .ttl-rate i{position:absolute;inset:3px auto 3px 0;max-width:100%;pointer-events:none;background:color-mix(in srgb,var(--channelB) 19%,transparent)}
+  #app .ttl-console .quiet-line{font-size:11.5px;line-height:1.5;padding:9px 13px}
+  #app #cache-log-view .ttl-log :is(td,th):nth-child(-n+5){text-align:left}
+  #app .ttl-kind{max-width:140px;overflow:hidden;text-overflow:ellipsis}
+  #app .ttl-log td.ttl-markers{color:var(--faint)}
+  #app .ttl-log tbody td:is(.ttl-request,.ttl-written,:nth-last-child(2)){border-left:1px solid var(--dimline)}
+  #app .ttl-prompt[aria-pressed=true]{text-decoration:underline;text-underline-offset:3px;color:var(--console-gap)}
+  #app #cache-log-view .ttl-log.ttl-changes :is(td,th):is(:nth-child(3),:nth-child(7)){border-left:1px solid var(--dimline)}
+  #app #cache-log-view .ttl-log.ttl-changes :is(td,th):nth-child(n+3){text-align:right}
+  #app #cache-log-view .ttl-log.ttl-changes .ttl-request{border:0;color:var(--hard)}
+  #app #cache-log-view .ttl-log.ttl-changes :is(.ttl-request,.ttl-prior-track){color:var(--flag);font-weight:600}
+  #app .ttl-note-cell .iconbtn{height:24px;width:28px}
+  #app .ttl-note-cell .ico{width:14px;height:14px}
+  #app .ttl-log .ttl-prompt:hover{text-decoration:underline}
+  #app #cache-log-view .ttl-log :is(td,th){padding-inline:8px}
+  #app .ttl-console+.ttl-area .band-extra{display:flex}
+  @media(min-width:966px) and (max-width:1200px){
+    .ttl-console{grid-template-columns:minmax(225px,24%) minmax(355px,1.08fr) minmax(330px,1fr)}
+    #app .ttl-console .scrolltable table :is(td,th){padding-inline:5px;min-width:26px}
+    .ttl-console .scrolltable th{font-size:11px}
+    #app #cache-log-view .ttl-log :is(td,th){padding-inline:6px}
+  }
+  @media(max-width:965px){
+    .ttl-console{grid-template-columns:minmax(244px,27%) minmax(0,1fr)}
+    .ttl-console .variant-editor{grid-row:1/3}
+    .ttl-matrix{border-right:0;border-bottom:3px solid var(--box)}
+    .ttl-console .clock-tools{margin-top:10px}
+  }
+  @media(max-width:780px){
+    .ttl-console{grid-template-columns:minmax(0,1fr)}
+    .ttl-console .variant-editor{grid-row:auto}
+    #app .ttl-console .scrolltable table :is(th,td){padding:4px 5px;font-size:11px;min-width:30px}
+    #app .ttl-console .scrolltable table th:first-child{padding-left:8px}
+    #app .ttl-console .scrolltable table :is(td,th):last-child{padding-right:8px}
+    #app .ttl-console .scrolltable table th{white-space:normal}
+    #app .ttl-cell{padding:3px 4px;margin:-3px -4px;min-width:25px}
+    #app .ttl-kind{max-width:110px}
+    #app .titleblock:has(.cache-views){gap:5px;align-items:flex-start}
+  }
+  @media(max-width:620px){
+    .module-label>span{display:none}
+    #dialog .ttl-lines table th:nth-child(1){width:auto}
+    #dialog .ttl-lines table tbody span{display:inline;margin-left:8px;font-size:10px}
+  }
 }

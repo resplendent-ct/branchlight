@@ -57,6 +57,133 @@
     return Number.isFinite(t)&&t>=946684800000&&t<4102444800000?t:null;
   }
 
+  // Keep only numeric counts. cacheControl paths may point at tools, the
+  // system prompt or messages. A bare ephemeral breakpoint defaults to 5m.
+  function readControls(controls){
+    if(controls==null)return null;
+    const m={five:0,hour:0,implicit:0,invalid:false};
+    if(!Array.isArray(controls)){m.invalid=true;return m;}
+    for(const item of controls){
+      const v=item?.value;
+      if(v?.type!=='ephemeral'){m.invalid=true;continue;}
+      if(!Object.hasOwn(v,'ttl'))m.implicit++;
+      else if(v.ttl==='5m')m.five++;
+      else if(v.ttl==='1h')m.hour++;
+      else m.invalid=true;
+    }
+    return m;
+  }
+  const mergeHint=(a,b)=>a&&b&&a!==b?'conflict':a||b||'';
+  function controlClass(m){
+    if(!m)return '';
+    if(m.conflict)return 'conflict';
+    if(m.invalid)return 'invalid';
+    return m.hour?m.five||m.implicit?'mixed':'1h':m.five||m.implicit?'5m':'none';
+  }
+  function resolveTTL(row){
+    const state=row.timing,api=state.api;
+    row.hint=state.hint||'';
+    row.hintLine=state.hintLine||null;
+    row.controlLine=!state.ambiguous&&(api?.controlLine||api?.line)||null;
+    row.controls=row.controlLine?api.controls||null:null;
+    const marked=controlClass(row.controls);
+    row.marked=marked;
+    // A scalar hint cannot describe a mixed request. Never infer the
+    // requested lifetime from cache_creation, which measures writes.
+    if(state.ambiguous||row.hint==='conflict'||marked==='conflict')row.ttl='conflict';
+    else if(marked==='mixed')row.ttl='mixed';
+    else if(marked==='invalid'||marked==='none')row.ttl='';
+    else row.ttl=mergeHint(marked,row.hint);
+    row.written=writtenTTL(row);
+  }
+  function writtenTTL(r){
+    if(r.conflict||r.five+r.hour!==r.w||(!(r.presence&8)&&(r.presence&48)!==48))return 'unknown';
+    if(r.w===0)return 'none';
+    return r.five&&r.hour?'mixed':r.hour?'1h':'5m';
+  }
+  const requestKeys=['5m','1h','mixed','conflict','unknown'];
+  const writeKeys=['5m','1h','mixed','none','unknown'];
+  function ttlMismatch(r){
+    return r.ttl==='5m'&&r.written==='1h'||r.ttl==='1h'&&r.written==='5m';
+  }
+  // Compare only the first observed call on *distinct* tracks. A long reply
+  // must not reorder launches. An unrecorded start is a barrier, as is a tie.
+  function markFirstRequests(rows,meta){
+    const kinds=new Map(meta.agents.map(a=>[a.id,a.kind])),first=new Map(),groups=new Map();
+    for(const r of rows){
+      if(!r.aid)continue;
+      const prior=first.get(r.aid);
+      if(!prior||(r.start??r.t)<(prior.start??prior.t))first.set(r.aid,r);
+    }
+    for(const r of first.values()){
+      r.firstOnTrack=true;
+      const kind=kinds.get(r.aid);
+      if(!kind||r.model==='?'||r.v==='?'||r.unknownProject||r.uncertainTrack)continue;
+      const key=JSON.stringify([r.sid,r.project,kind,r.model,r.v,r.fast]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(r);
+    }
+    for(const group of groups.values()){
+      if(group.length<2)continue;
+      group.sort((a,b)=>(a.start??a.t)-(b.start??b.t));
+      let prev=null;
+      for(let i=0;i<group.length;i++){
+        const r=group[i],at=r.start??r.t;
+        const tied=v=>v&&(v.start??v.t)===at;
+        if(r.clock!=='api'||r.seq!==1||r.segment!==0||tied(group[i-1])||tied(group[i+1])||!['5m','1h'].includes(r.ttl)){
+          prev=null;continue;
+        }
+        if(prev){
+          r.comparedWith=prev.aid;
+          r.changeInput=!r.pid||!prev.pid?'unknown':r.pid===prev.pid?'same':'different';
+        }
+        prev=r;
+      }
+    }
+  }
+  function ttlComparisons(rows){
+    // Both sides must be visible. Never invent a new pair after filtering.
+    const first=new Map(),pairs=new Map();
+    for(const r of rows)if(r.firstOnTrack)first.set(r.aid,r);
+    for(const r of first.values())if(r.comparedWith&&first.has(r.comparedWith))pairs.set(r,first.get(r.comparedWith));
+    return pairs;
+  }
+  function ttlChanges(rows){
+    const changes=ttlComparisons(rows);
+    for(const [row,prev] of changes)if(row.ttl===prev.ttl)changes.delete(row);
+    return changes;
+  }
+  function ttlStats(rows){
+    const map=(names,init)=>Object.fromEntries(names.map(key=>[key,init()]));
+    const matrix=map(requestKeys,()=>map(writeKeys,()=>0));
+    const prior=map(requestKeys,()=>({pairs:0,rewrites:0,estimated:0}));
+    const summary={calls:0,markers:0,hintOnly:0,conflicts:0,opposite:0,matrix,prior,
+      firstRequests:0,comparisons:{same:0,different:0,unknown:0},changes:{same:0,different:0,unknown:0}};
+    for(const [row,prev] of ttlComparisons(rows)){
+      summary.comparisons[row.changeInput]++;
+      if(row.ttl!==prev.ttl)summary.changes[row.changeInput]++;
+    }
+    for(const r of rows){
+      if(!r.aid)continue;
+      summary.calls++;
+      if(r.firstOnTrack)summary.firstRequests++;
+      matrix[r.ttl||'unknown'][r.written]++;
+      if(r.ttl!=='conflict'&&['5m','1h','mixed'].includes(r.marked))summary.markers++;
+      if(!r.marked&&['5m','1h'].includes(r.ttl))summary.hintOnly++;
+      if(r.ttl==='conflict')summary.conflicts++;
+      if(ttlMismatch(r))summary.opposite++;
+      // A rewrite can depend on the preceding request's TTL. Do not group
+      // by the new write's TTL, which may already reflect a setting change.
+      if(windowOf(r.interval)==='window'){
+        const bucket=prior[r.previousTTL||'unknown'];
+        bucket.pairs++;
+        if(r.rewrite)bucket.rewrites++;
+        if(r.estimated)bucket.estimated++;
+      }
+    }
+    return summary;
+  }
+
   // A write pattern is observable even with no usable request timestamps.
   // Size and read/write ratios are relative to the prior cached context.
   function resemblesRewrite(prev,row){
@@ -77,11 +204,13 @@
     row.estimated=row.interval!=null&&(row.clock!=='api'||prev.clock!=='api');
     row.disagrees=row.interval!=null&&windowOf(row.interval)!==windowOf(row.replyGap);
     row.prevCache=prev&&!prev.partial?prev.r+prev.w:null;
+    row.previousTTL=prev?.ttl||'';
     row.rewrite=resemblesRewrite(prev,row);
     row.pause=row.rewrite&&windowOf(row.interval)==='window'?row.interval:0;
     row.approx=row.rewrite?Math.min(row.prevCache,row.w):0;
-    row.candidate=row.aid&&row.pause&&p&&row.five>0&&row.ttl!=='1h'&&prev.ttl!=='1h'&&
-      (prev.five>0||prev.ttl==='5m')&&!prev.hour?Math.min(row.prevCache,row.five):0;
+    const compatible=r=>(!r.ttl||r.ttl==='5m')&&!r.hour&&r.marked!=='invalid'&&r.marked!=='none';
+    row.candidate=row.aid&&row.pause&&p&&row.five>0&&compatible(row)&&compatible(prev)&&
+      (prev.five>0||prev.ttl==='5m')?Math.min(row.prevCache,row.five):0;
   }
 
   // A stricter modeling choice never changes the observed usage or the clocks.
@@ -147,8 +276,10 @@
           x.w+x.r+x.i>y.i+y.w+y.r || x.w+x.r+x.i===y.i+y.w+y.r&&(
             x.five+x.hour>y.five+y.hour||x.five+x.hour===y.five+y.hour&&y.conflict&&!x.conflict)));
       const [pick,fallback]=better(other,current)?[other,current]:[current,other];
-      pick.pid||=fallback.pid;
-      pick.ttl=pick.ttl==='1h'||fallback.ttl==='1h'?'1h':pick.ttl||fallback.ttl;
+      if(pick.ambiguousInput||fallback.ambiguousInput||pick.pid&&fallback.pid&&pick.pid!==fallback.pid){
+        pick.pid='';pick.ambiguousInput=true;
+      }else pick.pid||=fallback.pid;
+      if(fallback.uncertainTrack)pick.uncertainTrack=true;
       if(pick.model==='?')pick.model=fallback.model;
       if(pick.v==='?')pick.v=fallback.v;
       if(pick.unknownProject&&!fallback.unknownProject){pick.project=fallback.project;pick.unknownProject=false;}
@@ -164,6 +295,8 @@
       // Compare the linked objects even before late api-request rows fill
       // in their timestamps. Arrival order cannot resolve a conflicting ref.
       if(other.ambiguous||target.api&&other.api&&target.api!==other.api)target.ambiguous=true;
+      target.hintLine||=other.hintLine;
+      target.hint=mergeHint(target.hint,other.hint);
       target.api||=other.api;
       if(other.fallback&&(!target.fallback||target.fallback.line>other.fallback.line))target.fallback=other.fallback;
     }
@@ -193,9 +326,9 @@
     let cur;
     // Resolve late stream bridges before numbering distinct calls. A missing
     // usage row must break the pair even though it contributes no tokens.
-    function finishFile(){
+    function finishFile(snapshot=false){
       if(!cur)return;
-      if(cur.fixture&&cur.unmarkedUsage)stats.mixedFixtures++;
+      if(!snapshot&&cur.fixture&&cur.unmarkedUsage)stats.mixedFixtures++;
       const seq=new Map(),seen=new Set();
       for(const state of cur.order){
         const key=rootKey(state.key);
@@ -206,6 +339,7 @@
         const row=calls.get(key);
         if(!row||row.file!==stats.files-1)continue;
         row.seq=i;row.segment=state.segment;
+        row.firstLine=state.line;
         const source=cur.stamps.get(key);
         if(source)mergeTime(row.timing,source);
         if(state.tm<row.t){
@@ -250,12 +384,17 @@
       const ref=str(x.id);
       if(!ref)return;
       const id=lane+ref,prior=cur.requests.get(id),at=timestamp(x.timestamp);
+      const controls=readControls(x.cacheControl);
       if(prior){
         if(!prior.line){prior.at=at;prior.line=cur.line;}
         else if(prior.at!==at){prior.at=null;prior.conflict=true;}
+        if(controls){
+          if(!prior.controls){prior.controls=controls;prior.controlLine=cur.line;}
+          else if(['five','hour','implicit','invalid'].some(k=>prior.controls[k]!==controls[k]))prior.controls.conflict=true;
+        }
         return;
       }
-      cur.requests.set(id,{at,kind:'api',line:cur.line});
+      cur.requests.set(id,{at,kind:'api',line:cur.line,controls});
     }
 
     function startOf(x,lane,key,tm){
@@ -318,6 +457,10 @@
       const ref=str(x.requestRef);
       if(ref&&ref!==rid)key=keyOf(mid&&lane+mid,lane+ref,'',key);
       const timing=startOf(x,lane,key,tm);
+      if(['5m','1h'].includes(x.promptCacheRequested)){
+        timing.hintLine||=cur.line;
+        timing.hint=mergeHint(timing.hint,x.promptCacheRequested);
+      }
       const u=usage(m.usage);
       if(u&&x.branchlightSyntheticFixture!==true)cur.unmarkedUsage=true;
       const tools=arr(m.content).filter(z=>z&&z.type==='tool_use'&&['Agent','Task','Workflow'].includes(z.name));
@@ -328,16 +471,18 @@
       const sid=alias(sessions,id,'S',s=>meta.sessions.push({id:s,local:id}));
       const project=str(x.cwd)||cur.project;
       const projectId=alias(projects,project,'P',s=>meta.projects.push({id:s,local:project.replace(/[\\/]+$/,'').split(/[\\/]/).at(-1)?.slice(-64)||'?'}));
-      const aid=role?alias(agents,sid+'|'+agent,'A',a=>meta.agents.push({id:a,sid,kind:str(x.attributionAgent||x.agentType).slice(0,48),local:agent})):'';
+      const kind=str(x.attributionAgent||x.agentType);
+      const aid=role?alias(agents,sid+'|'+agent,'A',a=>meta.agents.push({id:a,sid,kind:kind.slice(0,48),local:agent})):'';
       const rawPrompt=str(x.turnPromptId)||str(x.promptId)||cur.prompts.get(lane)||cur.defaultPrompt;
       const pid=rawPrompt?alias(prompts,sid+'|'+rawPrompt,'T'):'';
       const v=/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(str(x.version))?str(x.version):'?';
       const model=str(m.model)||str(x.requestedModel)||'?';
       if(!cur.useful){cur.useful=true;stats.readFiles++;}
       const shared={sid,aid,pid,project:projectId,unknownProject:!str(x.cwd),v,model,t:tm};
+      if(role&&(!str(x.sessionId)||!str(x.agentId)||kind.length>48))shared.uncertainTrack=true;
       if(u){
         if(u.conflict)stats.inconsistent++;
-        const saved={...shared,...u,timing,file:stats.files-1,line:cur.line,replyLine:cur.line,replyFile:stats.files-1,usageTime:tm,ttl:['5m','1h'].includes(x.promptCacheRequested)?x.promptCacheRequested:''};
+        const saved={...shared,...u,timing,file:stats.files-1,line:cur.line,replyLine:cur.line,replyFile:stats.files-1,usageTime:tm};
         const prev=calls.get(key);
         if(!prev&&!mid&&!rid)stats.unkeyed++;
         calls.set(key,prev?combineCall(prev,saved):saved);
@@ -349,30 +494,45 @@
         if(!launches.has(k))launches.set(k,{...shared,callKey:key,tool:tool.name,serial:launches.size+1});
       });
     }
-    function finish(){
-      finishFile();
-      const rows=Array.from(calls.values()).sort((a,b)=>a.t-b.t);
-      const events=Array.from(launches.values()).sort((a,b)=>a.t-b.t||a.serial-b.serial);
-      const threads=new Map(), incidence=new Map();
+    // The terminal watcher can inspect a growing file without consuming the
+    // request metadata needed by late usage or request records.
+    function measuredRows(snapshot){
+      finishFile(snapshot);
+      const rows=Array.from(calls.values(),r=>snapshot?{...r}:r).sort((a,b)=>a.t-b.t);
+      const threads=new Map();
       for(const r of rows){
         const key=r.sid+'|'+r.aid;
-        if(!incidence.has(r.sid))incidence.set(r.sid,new Set());
-        incidence.get(r.sid).add(r.aid?'child':'main');
-        if(r.v==='?')stats.undatedVersion++;
-        if(r.partial)stats.partial++;
         r.day=date(r.t);r.calls=1;
         const p=price(r); r.usd=p?.low??null; r.upper=p?.high??null;
         const last=threads.get(key);
         r.ambiguousStart=!!(r.timing.ambiguous||r.timing.api?.conflict);
-        if(r.ambiguousStart)stats.ambiguousStarts++;
         const point=r.ambiguousStart?null:r.timing.api?.line?r.timing.api:r.timing.fallback;
         r.start=point?.at!=null&&point.at<=r.t?point.at:null;
         r.clock=r.start!=null?point.kind:null;
         r.startLine=r.start!=null?point.line:null;
+        resolveTTL(r);
         delete r.timing;
         measure(r,last,p);
         threads.set(key,r);
       }
+      return rows;
+    }
+    function snapshot(){
+      return {rows:measuredRows(true),lines:cur?.line||0,fixture:!!cur?.fixture,
+        mixed:!!(cur?.fixture&&cur?.unmarkedUsage)};
+    }
+    function finish(){
+      const rows=measuredRows(false);
+      const events=Array.from(launches.values()).sort((a,b)=>a.t-b.t||a.serial-b.serial);
+      const incidence=new Map();
+      for(const r of rows){
+        if(!incidence.has(r.sid))incidence.set(r.sid,new Set());
+        incidence.get(r.sid).add(r.aid?'child':'main');
+        if(r.v==='?')stats.undatedVersion++;
+        if(r.partial)stats.partial++;
+        if(r.ambiguousStart)stats.ambiguousStarts++;
+      }
+      markFirstRequests(rows,meta);
       for(const r of rows){delete r.seq;delete r.segment;}
       const withTools=new Set(events.filter(e=>e.tool!=='Workflow').map(e=>e.sid));
       for(const [sid,set] of incidence){
@@ -392,7 +552,7 @@
       const days=[...new Set(rows.map(r=>r.day))];
       return {meta,stats,rows,events,versions,models,days};
     }
-    return {begin,accept,skipRow,finish,stats};
+    return {begin,accept,skipRow,snapshot,finish,stats};
   }
   async function parseFiles(files,onProgress=()=>{},cancelled=null){
     const collector=newCollector(), selected=files.filter(f=>/\.jsonl$/i.test(f.name));
@@ -549,7 +709,8 @@
     }
     return out;
   }
-  const api={DAY,MINUTE,LIMIT,rates,modelKey,displayModel,price,usage,newCollector,parseFiles,aggregate,by,defaults,groupOf,compare,decompose,scenario,reuseBounds,trackGroups,trackSummary,candidateTokens,pauseStats,clockStats,windowOf,replay,date};
+  const api={DAY,MINUTE,LIMIT,rates,modelKey,displayModel,price,usage,newCollector,parseFiles,aggregate,by,defaults,groupOf,compare,decompose,scenario,reuseBounds,trackGroups,trackSummary,candidateTokens,pauseStats,clockStats,windowOf,replay,date,
+    ttlStats,ttlMismatch,ttlChanges,ttlComparisons,requestKeys,writeKeys};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(scope)scope.BranchEngine=api;
 })(typeof self==='object'?self:globalThis);

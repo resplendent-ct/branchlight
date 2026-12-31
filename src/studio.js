@@ -55,7 +55,7 @@ function drawNav(){
   const tab=(k,label,key,extra='',cls='')=>button(k,`<span>${label}</span>`,key,'tool-label '+cls,`title="${label}" aria-label="${label}" ${extra}`);
   const idx=here?traceIndex.findIndex(x=>x.sid===tr.sid):-1;
   const mid=here?`${traceButton('prev','prev',t('上一会话','Previous session'),idx===0)}${sessionChooser()}${traceButton('next','next',t('下一会话','Next session'),idx===traceIndex.length-1)}`:
-    `<span class="module-label">Branchlight　/　Claude Code</span>`;
+    `<span class="module-label">Branchlight<span>　/　Claude Code</span></span>`;
   $('#header').innerHTML=`<div class="console-bar">
     <div class="desk-leading">${tab('import',t('导入日志','Import logs'),'dropIn','','open-files')}
     <i class="tool-edge"></i>${here?tab('tr-pool',t('会话库','Library'),'pool',pressed(isSmallPool()?studio.drawer:studio.library)):''
@@ -64,7 +64,7 @@ function drawNav(){
     <div class="desk-trailing">${tab('export',t('导出','Export'),'share','','save-report')}${here?tab('tr-inspect',t('检查器','Inspector'),'panel',pressed(showInspector)):''}
       <i class="tool-edge"></i>${button('lang',t('EN','中文'),'','language-mode',`aria-label="${t('Switch to English','切换中文')}"`)}</div></div>`;
   $('#footer').innerHTML=`<div class="console-foot">
-    <div class="app-signature">${icon('stamp')}<span>Branchlight</span><span class="app-version">1.1</span></div>
+    <div class="app-signature">${icon('stamp')}<span>Branchlight</span><span class="app-version">1.2</span></div>
     <nav class="workspace-tabs" aria-label="${t('工作区','Workspace')}">${Object.entries(keys).map(([k,v])=>button('nav-'+k,`<span>${v}</span>`,pageGlyph[k],'page-tab',`aria-label="${v}" title="${v}${document.documentElement.dataset.native?'　⌘'+(Object.keys(keys).indexOf(k)+1):''}"  ${page===k?'aria-current="page"':''}`)).join('')}</nav>
     <div class="app-end">${button('privacy',`<span>${t('本机解析','Local only')}</span>`,'lock','status-privacy',`aria-label="${t('本机解析与隐私','Privacy')}"`)}
     ${iButton('origins','branch',t('对应的 GitHub Issue','Related GitHub issues'))}${iButton('method','info',t('计算方法','Method'))}${iButton('help','settings',t('使用帮助与外观','Settings and help'))}</div>

@@ -23,14 +23,20 @@ const path=require('path'),{pathToFileURL}=require('url');
       await act('lang');
     }
     let archived=0; const seen=new Set();
-    for(const page of (process.argv[2]?['report']:['trace','zoom','tr-timeinfo','home','sessions','guard','team','cache','continuous','strict','summary-gaps','origins','import','trace','export','method','help'])){
+    for(const page of (process.argv[2]?['report']:['trace','zoom','tr-timeinfo','home','sessions','guard','team','cache','watch-alerts','continuous','ttl','sample-ttl','changes','launch-note','mismatch','strict','summary-gaps','origins','import','trace','export','method','help'])){
       if(page==='report'){}
       else if(page==='continuous')await p.locator('#cache-track').selectOption('short');
+      else if(page==='ttl')await act('cacheview-ttl');
+      else if(page==='sample-ttl')await act('ttldemo');
+      else if(page==='changes')await act('ttlfilter-change');
+      else if(page==='launch-note')await p.locator('.ttl-note-cell button').click();
+      else if(page==='mismatch')await act('ttlfilter-pair_1h_5m');
       else if(page==='strict'){
+        await act('cacheview-gaps');
         await act('clockdemo');await act('nav-cache');await p.locator('#only-logged').check();
         await act('rangeview-cell_request_window');
       }
-      else if(page==='zoom')await act('tr-more');else if(['import','export','method','help','origins','summary-gaps','tr-timeinfo'].includes(page))await act(page);else await act('nav-'+page);
+      else if(page==='zoom')await act('tr-more');else if(['import','export','method','help','origins','watch-alerts','summary-gaps','tr-timeinfo'].includes(page))await act(page);else await act('nav-'+page);
       await p.setViewportSize({width:1320,height:890});
       await p.waitForTimeout(100);
       const rr=await p.evaluate(()=>axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(({violations:v})=>v.map(k=>[k.id,k.nodes.map(x=>[x.target[0],x.failureSummary.slice(-220)])])));
@@ -40,7 +46,7 @@ const path=require('path'),{pathToFileURL}=require('url');
           if(!seen.has(msg)){console.log(id,sel,msg);seen.add(msg);}
         }
       }
-      if(['import','export','method','help','origins','summary-gaps','tr-timeinfo'].includes(page))await p.keyboard.press('Escape');
+      if(['import','export','method','help','origins','watch-alerts','summary-gaps','tr-timeinfo','launch-note'].includes(page))await p.keyboard.press('Escape');
     }
     if(archived)throw Error('Investigate the violations reported above.');
   }finally{await b.close()}

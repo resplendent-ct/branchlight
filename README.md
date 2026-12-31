@@ -2,48 +2,87 @@
 
 ## Usage
 
-[Download Branchlight.html](https://github.com/resplendent-ct/branchlight/releases/latest/download/Branchlight.html), open it in a browser and click **EN**. It runs offline. It leaves Claude Code settings alone.
+[Download Branchlight.html](https://github.com/resplendent-ct/branchlight/releases/latest/download/Branchlight.html), open it in a browser and click **EN**. It works offline and leaves Claude Code settings alone.
 
-1. Choose **Import logs → 305 s sample**. On call #2, the requests are 16 ms apart. The replies are 305 seconds apart. Click **Timing sources** to see the four timestamps and their line numbers.
-2. Open **Cache → Clock differences**. Click either row to inspect it on the timeline. In the table above, click **2 / 3** to see all three pairs in the five-minute to one-hour range.
-3. For your own logs, choose a project folder under `~/.claude/projects/` with its `subagents/` directory. Choose **Cache → All** to include every version and date. Use **Track group** to compare agents that ran continuously with those that paused.
+**Check an agent edit.** Choose **Import logs → TTL sample → Launch pairs**. In this synthetic example, the first three agents share input `T001` and request five minutes. The next one launches 30 ms later on `T002` and requests an hour. **TTL changes** shows just that pair. Click a track to find its log lines, or **Note** to copy a redacted comparison.
 
-![Timeline and inspector with the previous call on the same track](docs/timeline.png)
+![Three pairs of new subagents grouped by parent input](docs/ttl.png)
 
-A `≈` means Branchlight estimated a request start from a user message or tool result. In the sample, **Exclude estimated gaps from model** cuts the candidate total from 48,000 to 24,000 tokens. The five possible rewrites stay in the log.
+For your own logs, import a project folder under `~/.claude/projects/`, including `subagents/`. Open **Cache → All → TTL check** and choose an agent type. The rows show what the client requested. The columns show what `cache_creation` recorded. **No write** means zero tokens were written.
 
-For the [same counts](examples/clocks/gaps.md) in a terminal, run these from the checkout with Node.js 22 or later. Replace `examples/clocks` with your project path.
+**Watch a running project.** [Download the watcher](https://github.com/resplendent-ct/branchlight/releases/latest/download/branchlight-watch.cjs) or choose **Cache → Gaps & cost → Terminal alerts → Save script**. Run this with Node.js 22 or later from the download folder, using the path to one project’s logs.
 
-```sh
-node bin/gaps.cjs examples/clocks
-node bin/gaps.cjs --logged-only --json examples/clocks
-```
+~~~sh
+node branchlight-watch.cjs --logged-only "/path/to/project-logs"
+~~~
+
+The watcher skips existing calls. It prints a warning when the token counts suggest a rewrite and the requests started at least five minutes apart. Press Ctrl+C to stop. Use `--once` to check history, `--locate` to show filenames locally, or omit `--logged-only` to include estimates marked `≈`.
+
+**Check a long reply.** Open **Import logs → 305 s sample → Timing sources**. The second reply came 305 seconds after the first. The requests started only 16 ms apart. **Cache → Clock differences** shows both cases where the two clocks disagree.
+
+![Request and reply gaps on opposite sides of five minutes](docs/gaps.png)
+
+From a source checkout, run the [same check](examples/clocks/alerts.ndjson) or get the [TTL counts](examples/ttl/gaps.md) without a browser.
+
+~~~sh
+node bin/watch.cjs --once --logged-only --json examples/clocks
+node bin/gaps.cjs --json examples/ttl
+~~~
 
 ## Experiment log
 
-In [Claude Code #120261](https://github.com/anthropics/claude-code/issues/120261), we asked if a slow reply could look like a pause. In the [first run](examples/issue-120261/cli-305s.txt), two requests arrived 30.1 ms apart. The replies were 305.039 s apart. The [control](examples/issue-120261/cli-short.txt) had a 20 ms reply gap.
+### When did the agent file take effect?
 
-We repeated the test on macOS with Claude Code 2.1.346 and moved the same delay from the HTTP response to the first `Read` hook. Each row covers the first two calls of one subagent.
+[Two new agents still wrote five-minute cache](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8077188708) 4 and 67 seconds after an edit. I tried the same timings on macOS with Claude Code CLI 2.1.354 and 2.1.358. I added [nested `experimental.cacheTtl`](https://code.claude.com/docs/en/sub-agents#supported-frontmatter-fields) to `.claude/agents/cache-probe.md`, set it to `1h` and changed a word in its body from A to B. Each launch used a new child.
 
-| Where we waited | Arrivals at local server | Request starts in log | Replies in log | Tokens eligible for reuse |
-| --- | ---: | ---: | ---: | ---: |
-| [No delay](examples/clocks/control.txt) | 16.2 ms | 16 ms | 16 ms | 0 |
-| [After request 2 arrived](examples/clocks/slow.txt) | 16.5 ms | 17 ms | 305.018 s | 0 |
-| [Before request 2 was sent](examples/clocks/tool.txt) | 305.0802 s | 305.080 s | 305.080 s | 24,000 |
+| How the parent launched the agents | Runs | +4 s | +67 s | Next input, same session |
+| --- | ---: | --- | --- | --- |
+| One input, interactive terminal or streaming `-p` | 24 | A / 5m | A / 5m | B / 1h |
+| Same, but the parent read back B before each launch, with no earlier child | 24 | A / 5m | A / 5m | B / 1h |
+| Separate inputs, interactive terminal | 12 | B / 1h | B / 1h | — |
+| Separate inputs, streaming `-p` | 12 | A / 5m | B / 1h | — |
+| One input, only `subagentPromptCacheTtl` changed in user settings | 24 | A / 1h | A / 1h | A / 1h |
 
-The stub reported a 24,000-token write and zero reads on call #2 in all three runs. All three met the token rule. Only the tool delay put the request starts at least five minutes and less than an hour apart. The CLI recorded those starts in `api-request` entries linked by `requestRef`.
+These are selected results from two sets of 116 trials. All 520 pairs matched on every recorded field except elapsed time. Both sets also covered user-level agent files and edits that only changed the TTL.
 
-A [second control](examples/clocks/repeat-control.txt), [slow reply](examples/clocks/repeat-slow.txt) and [slow tool](examples/clocks/repeat-tool.txt) gave the same classifications. The timestamps came from the CLI and the local server. We scripted the token counts, so these runs tell us nothing about actual cache eviction, billing or subscription limits.
+In eight of the `-p` trials I held the parent in a `Read` hook. Even at +305 s the child sent A / 5m. For example, in one 2.1.354 run I saw A / 5m at +305.048 s and B / 1h on the next input at +305.077 s.
 
-![Two cases where request and reply gaps land on opposite sides of five minutes](docs/gaps.png)
+Sending a new prompt immediately can still miss the edit. In [six separate short trials](examples/ttl/short.csv), the next input at +2.036 to +2.050 s still produced A / 5m in streaming `-p`. A fresh process already sent B / 1h. To reproduce, omit `--wait` from the read-back command below.
 
-To run the test yourself, install Claude Code, Node.js and Python 3.9+. The last two commands each wait 305 seconds. For an offline check without Claude Code, run `node tests/issue-120261.cjs`.
+I used `requestRef` to link each reply to its `api-request` and checked both against the outgoing HTTP request. Each child’s first user entry supplied the parent prompt ID.
 
-```sh
-python3 -IBu tests/cache_loopback.py --loopback
-python3 -IBu tests/cache_loopback.py --loopback --wait
-python3 -IBu tests/cache_loopback.py --loopback --wait --tool
-```
+The CLI used a dummy key and a local HTTP stub. A / B came from the outgoing system prompt. Each request had three bare `ephemeral` markers ([5m](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)) or three explicit `ttl: "1h"` markers. The stub returned zero writes. These runs only test CLI requests. Desktop, subscription policy, actual cache lifetime and quota use remain untested.
+
+[First 520 requests](examples/ttl/requests.csv) · [Counts](examples/ttl/results.txt) · [Repeat](examples/ttl/repeat.csv) · [Repeat counts](examples/ttl/repeat.txt) · [Script](tests/ttl_loopback.py)
+
+The first command compares both runs offline. The second runs one read-back trial with the installed CLI in about 70 seconds. Use Python 3.9+ and Node.js 22+. To repeat the full set on Apple Silicon, give [ttl_matrix.py](tests/ttl_matrix.py) both CLI paths. It creates temporary projects and isolated test terminals. With `--jobs 10` the repeat took about 20 minutes.
+
+~~~sh
+python3 -IB tests/ttl_results.py --compare examples/ttl/repeat.csv
+python3 -IBu tests/ttl_loopback.py --loopback --wait --mode read-first --check-engine
+python3 -IBu tests/ttl_matrix.py --loopback --jobs 10 --cli-354 /path/to/354/claude --cli-358 /path/to/358/claude > rerun.csv
+python3 -IB tests/ttl_results.py rerun.csv
+~~~
+
+### Which delay triggered the warning?
+
+I ran the [watcher](bin/watch.cjs) during six CLI sessions. In each one the stub reported 24,000 tokens written and none read on the second call. Here are the first two calls in each [log](examples/clocks/watch.csv). The two numbers in each cell are for 2.1.354 and 2.1.358, in that order.
+
+| Where the 305 seconds went | Request gap (ms) | Reply gap (ms) | Warnings |
+| --- | ---: | ---: | ---: |
+| No delay | 20 / 21 | 21 / 20 | 0 / 0 |
+| After the second request arrived | 25 / 23 | 305,039 / 305,037 | 0 / 0 |
+| Before the first `Read` | 305,099 / 305,098 | 305,102 / 305,101 | 1 / 1 |
+
+The slow reply pushed the **third** request past five minutes. That call read back 23,750 tokens and wrote 250, so it triggered no warning either.
+
+Both clients retried when I first held back the HTTP headers. I discarded those two incomplete runs and repeated them with SSE pings until the reply. Earlier runs on 2.1.346 include the [control](examples/clocks/control.txt), [slow reply](examples/clocks/slow.txt) and [slow tool](examples/clocks/tool.txt) cases.
+
+~~~sh
+python3 -IBu tests/cache_loopback.py --loopback --watch
+python3 -IBu tests/cache_loopback.py --loopback --wait --pings --watch
+python3 -IBu tests/cache_loopback.py --loopback --wait --tool --watch
+~~~
 
 ## Acknowledgments
 

@@ -225,6 +225,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
         panel.beginSheetModal(for:window){ result in completionHandler(result == .OK ? panel.urls:nil) }
     }
     func validName(_ name:String)->Bool{
+        if name=="branchlight-watch.cjs" {return true}
         let pattern="^branchlight(?:-[a-z-]+\\.(?:md|json)|_(?:observe|guard)_[0-9]{1,5}_[0-9]{1,5}(?:_wf)?\\.py)$"
         return name.utf8.count<90 && name.range(of:pattern,options:.regularExpression) != nil && !name.contains("\n") && !name.contains("\r")
     }
@@ -400,6 +401,13 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             let gaps=received["branchlight-sample-gaps.md"] ?? ""
             expect("cache gap summary",gaps.contains("85 / 85") && gaps.contains("2,759,366") && !gaps.contains("2026-12-19"))
             send("escape");await waitForState { !self.busy }
+            _=try await js("document.querySelector('[data-action=watch-alerts]').click()")
+            await waitForState { self.busy }
+            _=try await js("document.querySelector('[data-action=save-watch]').click()")
+            await waitForState()
+            let watcher=received["branchlight-watch.cjs"] ?? ""
+            expect("bundled watcher",watcher.contains("function newWatch(") && watcher.contains("function newCollector(") && !watcher.contains("../src/engine.js") && !watcher.contains("studio-web"))
+            send("escape");await waitForState { !self.busy }
             send("nav-trace");await waitForState { self.slot==0 }
             send("import");await waitForState { self.busy }
             try await verifyJS("import dialog","document.querySelector('dialog[open] [data-action=pick-folder]')")
@@ -426,6 +434,34 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             try await verifyJS("clock drill down", "document.querySelectorAll('.cache-log tbody tr').length===3 && document.querySelector('.full-delta').textContent.includes('+$0.05')")
             _=try await js("document.querySelector('#only-logged').click();document.querySelector('[data-action=rangeview-eligible]').click()")
             try await verifyJS("strict modeling", "document.querySelectorAll('.cache-log tbody tr').length===1 && document.querySelector('.full-delta').textContent.includes('+$0.19')")
+            _=try await js("document.querySelector('[data-action=cacheview-ttl]').click();document.querySelector('[data-action=ttldemo]').click()")
+            await waitForState { self.slot==3 && !self.busy }
+            try await verifyJS("TTL sample", "document.querySelectorAll('.ttl-log tbody tr').length===13 && document.querySelectorAll('.ttl-matrix tbody tr').length===5")
+            _=try await js("document.querySelector('[data-action=ttlfilter-pairs]').click()")
+            try await verifyJS("launch comparisons", "document.querySelectorAll('.ttl-changes tbody tr').length===3")
+            _=try await js("document.querySelector('[data-action=ttlfilter-change]').click();document.querySelector('.ttl-note-cell button').click()")
+            await waitForState { self.busy }
+            _=try await js("document.querySelector('[data-action=save-pair]').click()")
+            await waitForState()
+            let pair=received["branchlight-sample-pair.md"] ?? ""
+            expect("redacted TTL change",pair.contains("30 毫秒") && pair.contains("不同轮输入") && !pair.contains("cache-probe") && !pair.contains("T001"))
+            _=try await js("document.querySelector('[data-action=copy-launch-note]').click()")
+            await waitForState()
+            expect("copy TTL change",!pair.isEmpty && received["clipboard"] == pair)
+            send("escape");await waitForState { !self.busy }
+            _=try await js("document.querySelector('[data-action=ttlfilter-input_T001]').click()")
+            try await verifyJS("input aliases", "document.querySelectorAll('.ttl-log tbody tr').length===3 && !document.querySelector('.ttl-log').textContent.includes('T002')")
+            _=try await js("document.querySelector('[data-action=ttlfilter-pair_1h_none]').click()")
+            try await verifyJS("request without a write", "document.querySelectorAll('.ttl-log tbody tr').length===1 && document.querySelector('.ttl-log').textContent.includes('T002')")
+            _=try await js("document.querySelector('[data-action=ttlfilter-opposite]').click();document.querySelector('.ttl-log tbody td button').click()")
+            await waitForState { self.slot==0 }
+            try await verifyJS("TTL warning", "document.querySelector('.ttl-warning') && document.querySelector('#trace-source').textContent.includes('agent-ttl-check.jsonl:20')")
+            _=try await js("document.querySelector('[data-action=tr-timeinfo]').click()")
+            await waitForState { self.busy }
+            try await verifyJS("TTL source rows", "document.querySelector('.ttl-lines').textContent.includes('agent-ttl-check.jsonl:19') && document.querySelector('.ttl-lines').textContent.includes('promptCacheRequested')")
+            send("escape");await waitForState { !self.busy }
+            send("nav-cache");await waitForState { self.slot==3 }
+            try await verifyJS("TTL filter restored", "document.querySelectorAll('.ttl-log tbody tr').length===1 && document.querySelector('[data-action=ttlfilter-opposite]').getAttribute('aria-pressed')==='true'")
             send("nav-team");await waitForState { self.slot==5 }
             _=try await js("document.querySelector('[data-action=sample-team]').click()");await waitForState()
             send("print");await waitForState()

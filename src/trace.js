@@ -73,6 +73,14 @@ function clockDetail(){
   const line=(r,name)=>`<tr><th scope="row">${name}</th><td>${r.ambiguousStart?t('记录冲突','Conflict'):clockOrigin(r.clock)}</td>
       <td data-label="${t('请求','Request')} UTC">${r.start==null?'—':`${E.date(r.start)} ${stampUTC(r.start)}<br><span>${fileLine(r.file,r.startLine)}</span>`}</td>
       <td data-label="${t('回复','Reply')} UTC">${E.date(r.t)} ${stampUTC(r.t)}<br><span>${fileLine(r.replyFile,r.replyLine)}</span></td></tr>`;
+  const evidence=(r,label)=>{
+    const at=line=>line?`<span>${fileLine(r.file,line)}</span>`:'';
+    return `<tr><th scope="row">${label}</th>
+      <td>${ttlLabel(r.ttl)}</td>
+      <td data-label="cacheControl">${markerText(r)}${at(r.controlLine)}</td>
+      <td data-label="promptCacheRequested">${r.hint?ttlShort(r.hint):'—'}${at(r.hintLine)}</td>
+      <td data-label="cache_creation">${ttlLabel(r.written)}${at(r.line)}</td></tr>`;
+  };
   const pair=prior&&row.replyGap!=null;
   const summary=pair?[
     [t('请求 → 请求','Request → request'),clockDuration(row.interval,row.estimated)],
@@ -94,7 +102,11 @@ function clockDetail(){
     ${pairStrip(i,true)}<div class="scrolltable timing-lines"><table><thead><tr><th>${t('调用','Call')}</th><th>${t('来源','Source')}</th><th>${t('请求','Request')} UTC</th><th>${t('回复','Reply')} UTC</th></tr></thead>
     <tbody>${pair?line(prior,t('上次','Previous')):''}${line(row,t('本次','Selected'))}</tbody></table></div>
     ${summary.length?`<div class="timing-measures">${summary.map(([title,value])=>`<div><span>${title}</span><b>${value}</b></div>`).join('')}</div>`:''}
+    <div class="scrolltable timing-lines ttl-lines"><table>
+      <thead><tr><th>${t('调用','Call')}</th><th>${t('请求 TTL','Request TTL')}</th><th>cacheControl</th><th>promptCacheRequested</th><th>cache_creation</th></tr></thead>
+      <tbody>${pair?evidence(prior,t('上次','Previous')):''}${evidence(row,t('本次','Selected'))}</tbody></table></div>
     <p>${note}${note?' ':''}${row.rewrite?t('读写量符合疑似重写条件。','Token counts suggest a possible rewrite.')+' ':''}${reason}</p>
+    <p class="note">${t('默认指未写 ttl 的 ephemeral 标记，按 5 分钟计。cache_creation 只显示本次写入时长，零写入无法验证时长。','Default means an ephemeral marker with no ttl (5 min). cache_creation describes new writes only. A zero write cannot confirm a lifetime.')}</p>
     <p class="note">${t('优先使用与 requestRef 匹配的 api-request 时间。≈ 表示用用户输入或工具返回时间估算。时间线按首条有效回复绘制，流式用量可能来自后续行。时间均为客户端记录。','Request times come from api-request entries linked by requestRef. ≈ marks an estimate from user input or a tool result. The timeline uses the first logged reply. Usage may come from a later fragment. Times reflect the client log.')}</p>`,
     'large',`${link('method',t('判定规则','Rules'))}${button('close',t('完成','Done'),'check','btn sm primary')}`);
 }
@@ -339,7 +351,9 @@ function inspector(){
       ${item(t('回复 UTC','Reply UTC'),stampUTC(r.t),'tnum utc-slot')}
       ${item(t('版本','Version'),esc(r.v),'tnum version-slot')}
       ${item(t('模型','Model'),nameOf(r.model)+(r.fast?' · Fast':''),'model-slot')}
-      ${item('TTL',r.five&&r.hour?t('混合','Mixed'):r.five?'5 min':r.hour?'1 h':'—','tnum ttl-slot')}
+      ${item(t('写入 TTL','Write TTL'),ttlShort(r.written),'tnum ttl-slot')}
+      ${item(t('请求 TTL','Request TTL')+iButton('tr-timeinfo','info',t('请求与写入来源','Request and write sources')),
+          `<span class="ttl-origin">${ttlRequestSource(r)}</span>　${ttlShort(r.ttl)}`,'tnum ttl-source')}
       ${item(t('请求间隔','Request gap')+(r.estimated?t(' · 估算',' · est.'):'')+iButton('tr-timeinfo','info',t('计时来源','Timing sources')),prevLink,'tnum gap-slot')}
       ${prev?item(t('回复间隔','Reply gap'),clockDuration(r.replyGap),'tnum gap-slot reply-slot'):''}
     </dl>`;
@@ -348,6 +362,10 @@ function inspector(){
       <thead><tr><th>Tokens</th><th>${t('上次','Previous')}</th><th>${t('本次','Selected')}</th></tr></thead>
       <tbody>${stats.map(([key,label])=>`<tr class="${key==='w'&&r.rewrite?'watch':''}"><td>${label}</td><td>${prev?readVal(prev,key):'—'}</td><td>${readVal(r,key)}</td></tr>`).join('')}</tbody>
       </table><dl>${item(t('API 参考价','List price')+iButton('method','info',t('单价与字段说明','Prices and calculation')),price,'tnum')}</dl></div>`;
+    if(E.ttlMismatch(r)||r.ttl==='conflict'){
+      const why=E.ttlMismatch(r)?t('请求与写入时长不同','Request and write TTLs differ'):t('请求时长记录冲突','Request TTL conflict');
+      content+=button('tr-timeinfo',why+icon('next'),'','time-caution ttl-warning');
+    }
     if(r.rewrite){
       const fits=r.aid&&E.candidateTokens(r,loggedOnly);
       content+=`<div class="gap-check" title="${t('时间与用量只能筛出可疑写入，无法确认前缀相同。','Timing and usage do not establish prefix identity.')}">

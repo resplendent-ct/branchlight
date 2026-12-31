@@ -1,0 +1,7 @@
+version,delay,stub_arrival_gap_ms,logged_request_gap_ms,logged_reply_gap_ms,scripted_read,scripted_write,alerts
+2.1.354,none,21.7,20,21,0,24000,0
+2.1.354,response_305s,24.7,25,305039,0,24000,0
+2.1.354,before_read_305s,305098.8,305099,305102,0,24000,1
+2.1.358,none,21.7,21,20,0,24000,0
+2.1.358,response_305s,23.1,23,305037,0,24000,0
+2.1.358,before_read_305s,305097.1,305098,305101,0,24000,1

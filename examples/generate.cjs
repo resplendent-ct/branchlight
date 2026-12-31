@@ -9,6 +9,8 @@ const out=(name,content)=>{
   fs.writeFileSync(file,content,'utf8');
 };
 const json=(name,body)=>out(name,JSON.stringify(body,null,2)+'\n');
+const ttl=D.ttlSample();
+out('ttl/'+ttl.name,ttl.lines.map(x=>JSON.stringify(x)).join('\n')+'\n');
 const clock=D.clockSample();
 out('clocks/'+clock.name,clock.lines.map(x=>JSON.stringify(x)).join('\n')+'\n');
 const files=D.sampleLogs();

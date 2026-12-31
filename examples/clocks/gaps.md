@@ -12,6 +12,20 @@ Scope includes all imported calls. 7 subagent calls.
 
 Request gaps from two linked api-request entries · 3. Estimated from user or tool-result records · 2. Unknown · 1. Pairs where request and reply gaps fall in different buckets · 2.
 
+### Requested and written TTL
+
+Counts are calls. Request TTL comes from cacheControl, with promptCacheRequested as a fallback. Write TTL comes from cache_creation.
+
+| Request ＼ Write | 5 min | 1 h | Mixed | No write | Unknown |
+|---|---:|---:|---:|---:|---:|
+| Unknown | 7 | 0 | 0 | 0 | 0 |
+
+Usable request markers · 0. Assistant field only · 0. Request conflicts · 0. Mismatches · 0. Zero writes cannot confirm a write TTL.
+
+| Prior request TTL | Gaps in [5 min, 1 h) | Estimated gaps | Possible rewrites |
+|---|---:|---:|---:|
+| Unknown | 3 | 1 | 2 |
+
 | Reuse model by request gap | Count |
 |---|---:|
 | Eligible events | 2 |

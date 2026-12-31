@@ -13,7 +13,7 @@ function issueReferences(){
      ${[
       [120261,t('请求间隔与缓存写入','Request timing and cache writes'),
        t('作者在一台 Mac 的 24 小时记录中统计到 574 次超过 5 分钟的停顿，称其中 572 次发生了上下文重写。','The author reports 572 context rewrites in 574 subagent gaps over five minutes on one Mac in a day.'),
-       t('时间线按用量标出疑似重写。缓存页比较三种间隔，只用请求间隔筛选复用候选。','The timeline marks possible rewrites by token counts. Cache compares three clocks and uses request gaps to select candidates.')],
+       t('时间线按用量标出疑似重写。缓存页按请求间隔筛选复用候选，TTL 核对页可以区分同一轮和下一轮派发的子代理。','Token counts flag possible rewrites. Request gaps determine the reuse window. TTL check groups new subagents by input so you can compare turns.')],
       [113510,t('单轮发起几十个子代理','Dozens of subagents per request'),
        t('用户报告一次普通提示拉起了大量代理，希望得到提醒或设置上限。','The user describes a large, unexpected fan-out and asks for a warning or cap.'),
        t('代理限制页可先回放历史，再按需要下载单次启动脚本。它只能处理触发对应钩子的请求。','Replay a policy in Limits, then optionally save a one-run launcher. It only sees matching hook events.')],
@@ -40,10 +40,11 @@ function titleblock(){
   const days=cache?[...new Set(cacheRows().map(r=>r.day))]:data.days;
   const sessions=cache?new Set(cacheRows().map(r=>r.sid)).size:data.meta.sessions.length;
   const span=days.length?`${days[0]}${days.length>1?' – '+days.at(-1):''}`:'';
-  const area=cache?cacheSession?t('当前会话的子代理写入','Session · subagent writes'):s.mode==='all'?t('子代理写入','Subagent writes'):t('观察组内的子代理写入','Target group · subagent writes'):
+  const area=cache&&cacheView==='ttl'?t('子代理请求与写入','Subagent requests and writes'):cache?cacheSession?t('当前会话的子代理写入','Session · subagent writes'):s.mode==='all'?t('子代理写入','Subagent writes'):t('观察组内的子代理写入','Target group · subagent writes'):
     page==='guard'?t('按导入日志回放，运行前核对请求','Replay the recorded requests before running'):
     page==='team'?t('在本机对齐多份汇总','Compare local paired reports'):`${n(data.rows.length)} ${t('次调用',data.rows.length===1?'call':'calls')}`;
-  return `<div class="spread titleblock"><div><h1>${where}</h1>
+  return `<div class="spread titleblock"><div><h1${cache?' class="sr-console"':''}>${where}</h1>
+    ${cache?`<div class="cache-views">${segment('cacheview',[['gaps',t('间隔与试算','Gaps & cost')],['ttl',t('TTL 核对','TTL check')]],cacheView)}</div>`:''}
     <div class="subtext"><span>${smallLabel()}</span><span>${area}</span>${page==='team'?'':`<span>${span}</span><span>${n(sessions)} ${t('个会话',sessions===1?'session':'sessions')}</span>`}</div></div>
     ${reportsByPage[page]?button('origins','GitHub　#'+reportsByPage[page],'branch','open-report',`title="${t('对应的用户反馈','Related user reports')}"`):''}
   </div>`;
@@ -135,10 +136,28 @@ function clockTable(stats){
     </section>`;
 }
 
+function watchSource(){
+  // Both sections are bundled with the app. Never interpolate a path or
+  // any value from the current import into the downloadable program.
+  const engine=$('#engine').textContent;
+  const watch=$('#watch').textContent;
+  return watch.replace("require('../src/engine.js')",()=>
+    "(()=>{const module={exports:{}};\n"+engine+"\nreturn module.exports;})()");
+}
+function watchDialog(){
+  const cmd='node "branchlight-watch.cjs" '+t('--zh ','')+'--logged-only ';
+  show('watch',t('终端提醒','Terminal alerts'),`
+    <p>${t('当同一子代理的读写量符合疑似重写条件，且两次请求起点相隔至少 5 分钟，终端会显示一行提醒。','The terminal prints one line when a subagent’s token counts suggest a rewrite and request starts are at least five minutes apart.')}</p>
+    <p class="note">${t('保存脚本，在所在目录打开终端。需要 Node.js 22 以上版本。复制命令，在末尾加上项目日志文件夹的路径，再按回车。','Save the script and open a terminal in that directory. Use Node.js 22 or later. Copy this command and append the path to a project log folder before pressing Enter.')}</p>
+    ${codebox('watch-command',cmd)}
+    <p class="note">${t('从 ~/.claude/projects/ 选择一个项目。默认忽略已有记录，按 Ctrl+C 停止。加 --once 可复查历史。去掉 --logged-only 会纳入标有 ≈ 的估算间隔。','Choose one folder under ~/.claude/projects/. Existing records are skipped. Press Ctrl+C to stop. Add --once to review history. Remove --logged-only to include estimated gaps marked ≈.')}</p>
+    <p class="note">${t('脚本只读指定位置，不启动 Claude，也不改设置。默认只显示临时文件编号和行号。--locate 会额外显示相对路径，仅供本地核对。','The script only reads the selected location. It leaves Claude and its settings alone. File numbers and lines are local to this run. --locate also shows relative paths for private use.')}</p>`,
+    '',`<span class="note">branchlight-watch.cjs</span>${button('save-watch',t('保存脚本','Save script'),'down','btn sm primary')}`);
+}
 function gapPreview(){
   const text=R.gapNote(cacheRows(),demo,lang,false,!!cacheKind,loggedOnly,cacheTrack);
   show('gap-note',t('间隔汇总','Gap summary'),`
-    <p class="note">${t('汇总使用上方范围、代理类型和轨道分组。下方列表筛选仅用于定位调用。未包含路径、标识、日期或对话。分享前请核对用量。','Summary uses the scope, agent type and track group. Table tabs only change the call list. No paths, identifiers, dates or chat text. Check totals before sharing.')}</p>
+    <p class="note">${t('汇总涵盖当前范围、代理类型和轨道分组。下方筛选只用于定位，汇总不含路径、标识、日期或对话。','Summary uses the scope, agent type and track group. Table tabs only change the call list. No paths, identifiers, dates or chat text. Check totals before sharing.')}</p>
     <pre class="report" id="gap-note" tabindex="0">${esc(text)}</pre>`,'large',
     `${button('save-gaps',t('保存 Markdown','Save Markdown'),'down','btn sm')}${button('copy-gap-note',t('复制汇总','Copy summary'),'copy','btn sm primary')}`);
 }
@@ -153,6 +172,15 @@ function cachePane(){
   if(!groups[cacheTrack]?.length)cacheTrack='';
   cacheSelection=cacheTrack?groups[cacheTrack]:base;
   const countTracks=group=>n(new Set(group.map(r=>r.aid)).size);
+  const pickers=`
+      <div class="desk-band"><h2>${t('子代理缓存','Subagent cache')}</h2>${link('summary-gaps',t('间隔汇总','Gap summary'),'share')}</div>
+      ${kinds.length?`<label class="kind-picker"><span>${t('代理类型','Agent type')}</span>
+        <select id="cache-kind"><option value="">${t('全部类型','All types')}</option>
+        ${kinds.map(k=>`<option value="${esc(k)}" ${k===cacheKind?'selected':''}>${esc(k)}</option>`).join('')}</select></label>`:''}
+      ${options.length?`<label class="kind-picker"><span>${t('轨道分组','Track group')}</span>
+        <select id="cache-track"><option value="">${t('全部轨道','All tracks')} (${countTracks(base)})</option>
+        ${options.map(([k,group])=>`<option value="${k}" ${k===cacheTrack?'selected':''}>${esc(R.trackName(k,lang))} (${countTracks(group)})</option>`).join('')}</select></label>`:''}`;
+  if(cacheView==='ttl')return ttlPane(pickers);
   const use=cacheRows(),q=E.scenario(use,reuse,loggedOnly),stats=E.clockStats(use,loggedOnly);
   const statsRows=[
     [t('相邻调用','Adjacent pairs'),n(stats.pairs)],
@@ -167,13 +195,7 @@ function cachePane(){
     t('复用率仅作用于候选写入。','Reuse applies to eligible tokens only.');
   return `<div class="assay-console">
      <section class="variant-editor">
-      <div class="desk-band"><h2>${t('子代理缓存','Subagent cache')}</h2>${link('summary-gaps',t('间隔汇总','Gap summary'),'share')}</div>
-      ${kinds.length?`<label class="kind-picker"><span>${t('代理类型','Agent type')}</span>
-        <select id="cache-kind"><option value="">${t('全部类型','All types')}</option>
-        ${kinds.map(k=>`<option value="${esc(k)}" ${k===cacheKind?'selected':''}>${esc(k)}</option>`).join('')}</select></label>`:''}
-      ${options.length?`<label class="kind-picker"><span>${t('轨道分组','Track group')}</span>
-        <select id="cache-track"><option value="">${t('全部轨道','All tracks')} (${countTracks(base)})</option>
-        ${options.map(([k,group])=>`<option value="${k}" ${k===cacheTrack?'selected':''}>${esc(R.trackName(k,lang))} (${countTracks(group)})</option>`).join('')}</select></label>`:''}
+      ${pickers}
       <dl class="kv-grid desk-stats">${statsRows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="reuse-calibration">
          <label class="spread" for="reuse"><strong>${t('假设复用率','Assumed reuse')}</strong><output id="reuseValue" class="range-value">${q.eligible?reuse+'%':'—'}</output></label>
@@ -188,13 +210,14 @@ function cachePane(){
        ${stats.estimated||loggedOnly?`<label class="clock-strict"><input type="checkbox" id="only-logged" ${loggedOnly?'checked':''}>
          <span>${t('试算排除估算间隔','Exclude estimated gaps from model')}</span>
          <span class="clock-excluded">${n(q.estimatedTokens)} tokens</span></label>`:''}
-       <div class="clock-tools">${link('method',t('判定规则','Rules'),'info')}${demo?link('clockdemo',t('载入 305 秒样例','Load 305 s sample'),'beaker'):''}</div>
+       <div class="clock-tools">${link('method',t('判定规则','Rules'),'info')}${link('watch-alerts',t('终端提醒','Terminal alerts'),'time')}${demo?link('clockdemo',t('载入 305 秒样例','Load 305 s sample'),'beaker'):''}</div>
      </div>
      <section class="variant-chart"><div class="desk-band"><h2>${t('缓存写入与复用成本','Write and reuse costs')}</h2><span>${t('标准 API 估值','API list rates')}　USD</span></div>
      <div id="cachePrices">${cachePrices()}</div></section>
     </div>
     <section id="cache-log-view">${cacheLog()}</section>
     <details class="tech-fold"><summary>${t('如何复测缓存时长','Retest cache lifetime')}</summary>
+      <p class="note">${t('修改代理文件后，可在下一轮输入中派发新子代理，再到「TTL 核对」检查请求标记。仅凭本次零写入无法确认时长。','After editing an agent file, delegate again on a new input and inspect the request markers in TTL check. A zero write has no write TTL.')}</p>
       <p class="note">${t('先确认常用代理是否经常跨过 5 分钟，再选择是否做单次对照。下面的命令可能影响多种子代理，不会沿用页面上的类型筛选。运行 Claude 会消耗正常额度。','Compare one agent type at a time here. The command below can affect other agent types and does not inherit this filter. Running Claude uses your normal allowance.')}</p>
       ${codebox('cachecmd','CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h claude')}
       <div class="spread wrap"><span class="note">macOS / Linux · Claude Code 2.1.242+</span>${link('method',t('查看判定规则与公式','Rules and formulas'))}</div>
@@ -282,6 +305,12 @@ function replayBlock(){
     ${use.length>per?pager(use.length,per,guardPage,'guardlist-'):''}`:`<div class="no-candidates">${t(rows.length?'没有请求命中。':'未发现可回放的请求。',rows.length?'No matching requests.':'No requests available to replay.')}</div>`}`;
 }
 function panelAction(key){
+  if(ttlAction(key))return true;
+  if(key==='watch-alerts'&&page==='cache'){watchDialog();return true;}
+  if(key==='save-watch'&&pop==='watch'){
+    download('branchlight-watch.cjs',watchSource(),'text/javascript');
+    return true;
+  }
   if(key==='summary-gaps'&&page==='cache'){gapPreview();return true;}
   if(key==='save-gaps'&&pop==='gap-note'){
     download('branchlight-'+(demo?'sample-':'')+'gaps.md',$('#gap-note').textContent,'text/markdown');

@@ -11,10 +11,13 @@ __pycache__/
 .env.*
 .claude/
 
-# Only the two explicitly marked synthetic fixtures belong in git.
+# Only explicitly marked synthetic fixtures belong in git.
 *.jsonl
+*.ndjson
+!examples/clocks/alerts.ndjson
 !examples/issue-120261/agent-cache-check.jsonl
 !examples/clocks/agent-clock-check.jsonl
+!examples/ttl/agent-ttl-check.jsonl
 examples/mock-projects/
 examples/team/
 examples/*.json
