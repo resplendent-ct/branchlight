@@ -6,6 +6,15 @@ const u=(w=15000,r=0,o=40,five=w,hour=0)=>({input_tokens:10,output_tokens:o,cach
 const a=(id,sec=0,usage=u(),extra={},content=[])=>({timestamp:iso(sec),sessionId:'s',version:'2.1.346',cwd:'/home/demo',type:'assistant',message:{id,model:'claude-opus-5-5',role:'assistant',usage,content},...extra});
 const agent=(id,name='Agent')=>({type:'tool_use',id,name,input:{prompt:'private'}});
 function collect(entries,name='project/session.jsonl'){const b=E.newCollector();b.begin(name);for(const x of entries)b.accept(x);return b.finish();}
+// These scenarios vary request-to-request timing. Tests with missing starts
+// and slow responses live in clocks.cjs.
+function timed(entries,name){
+  return collect(entries.flatMap((x,i)=>{
+    const requestRef='time-'+i;
+    return [{type:'api-request',id:requestRef,sessionId:x.sessionId,agentId:x.agentId,timestamp:x.timestamp},
+      {...x,requestRef}];
+  }),name);
+}
 const near=(a,b,eps=1e-9)=>assert.ok(Math.abs(a-b)<eps,'expected '+b+', got '+a);
 const fixture=()=>D.demoData(E);
 test('duplicate content blocks are one usage snapshot, all distinct tools survive',()=>{
@@ -49,19 +58,20 @@ test('price bounds unknown write lifetime and Haiku tiers',()=>{
  for(const [tokens,rate] of [[99990,.1],[99991,.5]])assert.equal(E.price({...E.usage(u(tokens)),model:'claude-haiku-5-5'}).input,rate);
 });
 test('cache rule is inclusive at 300s and exclusive at 3600s, no cross-thread or model joins',()=>{
- for(const [sec,amount] of [[299,0],[300,15000],[3599,15000],[3600,0]])assert.equal(collect([a('a'),a('b',sec)]).rows[1].candidate,amount);
- assert.equal(collect([a('x'),a('y',400,u(),{agentId:'ai'})]).rows[1].pause,0);
- assert.equal(collect([a('x'),a('y',400,u(),{sessionId:'other'})]).rows[1].pause,0);
- assert.equal(collect([a('x'),a('y',400,u(),{message:{id:'y',model:'claude-fable-5-2',usage:u()}})]).rows[1].pause,0);
- assert.equal(collect([a('x',0,u(15000,0,0,0,15000)),a('y',400)]).rows[1].pause,0);
- assert.equal(collect([a('x'),a('y',400,u(40000))]).rows[1].candidate,0);
- assert.equal(collect([a('x',0,u(100)),a('y',400,u(110))]).rows[1].candidate,0);
+ for(const [sec,amount] of [[299,0],[300,15000],[3599,15000],[3600,0]])assert.equal(timed([a('a'),a('b',sec)],'agent-test.jsonl').rows[1].candidate,amount);
+ assert.equal(timed([a('x'),a('y',400,u(),{agentId:'ai'})]).rows[1].pause,0);
+ assert.equal(timed([a('x'),a('y',400,u(),{sessionId:'other'})]).rows[1].pause,0);
+ assert.equal(timed([a('x'),a('y',400,u(),{message:{id:'y',model:'claude-fable-5-2',usage:u()}})]).rows[1].pause,0);
+ const longTTL=timed([a('x',0,u(15000,0,0,0,15000)),a('y',400)],'agent-test.jsonl').rows[1];
+ assert.equal(longTTL.rewrite,true);assert.equal(longTTL.candidate,0);
+ assert.equal(timed([a('x'),a('y',400,u(40000))]).rows[1].candidate,0);
+ assert.equal(timed([a('x',0,u(100)),a('y',400,u(110))]).rows[1].candidate,0);
 });
 test('cache scenario uses actual write premium, possible hits and model-specific break-even',()=>{
- const d=collect([a('1'),a('2',360),a('3',760)],'agent-1.jsonl');const s=E.scenario(d.rows,50);
+ const d=timed([a('1'),a('2',360),a('3',760)],'agent-1.jsonl');const s=E.scenario(d.rows,50);
  assert.equal(s.eligible,30000);assert.equal(s.w,45000);near(s.before,.225);near(s.after,.243);
  near(s.breakEven,(45000*3)/(30000*7.8));near(E.scenario(d.rows,s.breakEven*100).after,s.before);
- assert.equal(E.scenario(collect([a('1'),a('2',360)]).rows).w,0);
+ assert.equal(E.scenario(timed([a('1'),a('2',360)]).rows).w,0);
 });
 test('replay combines prompt, session, and workflow logic',()=>{
  const t=(id,name='Agent')=>a('z'+id,Number(id),u(),{},[agent(id,name)]);
@@ -187,14 +197,14 @@ test('unknown values are distinct from zero, exclude incomplete or conflicting v
   const conflict=u(15000,0,40,8000,8000);
   for(const broken of [values,conflict]){
     for(const [l,r] of [[u(),broken],[broken,u()]]){
-      const d=collect([a('x',0,l),a('y',350,r)]);
+      const d=timed([a('x',0,l),a('y',350,r)]);
       assert.equal(d.rows[1].pause,0);
     }
   }
-  const d=collect([a('a',0,values),a('b',400,u())]);
+  const d=timed([a('a',0,values),a('b',400,u())]);
   assert.equal(d.rows[0].presence&4,0);assert.equal(d.rows[0].usd,null);
   assert.equal(E.aggregate(d.rows).total.priced,1);assert.equal(d.stats.partial,1);
-  const ok=collect([a('a',0,u()),a('b',400,u())]);
+  const ok=timed([a('a',0,u()),a('b',400,u())]);
   assert.equal(ok.rows[1].pause,400000);
   const fixed=collect([a('a',0,{...values,output_tokens:80}),a('a',1,u())]);
   assert.equal(fixed.rows[0].presence,63);assert.equal(fixed.rows[0].line,2);
@@ -202,7 +212,7 @@ test('unknown values are distinct from zero, exclude incomplete or conflicting v
 });
 test('no matching across projects or switches between standard and fast service',()=>{
   for(const right of [a('other',310,u(),{cwd:'/new/root'}),a('fast',310,{...u(),speed:'fast'})]){
-    assert.equal(collect([a('x'),right]).rows[1].pause,0);
+    assert.equal(timed([a('x'),right]).rows[1].pause,0);
   }
 });
 test('a tool ID is scoped to a session, even if the client reuses it',()=>{
@@ -260,7 +270,7 @@ test('packaged fixtures include a synthetic marker without altering physical lin
 
 test('all gaps, possible rewrites and modeled calls have different denominators',()=>{
   const duration=[0,299,599,959,1319,1679,5279];
-  const d=collect(duration.map((sec,i)=>{
+  const d=timed(duration.map((sec,i)=>{
     const usage=i===3?u(250,23750):u(24000);
     if(i===5)delete usage.cache_creation;
     return a('c'+i,sec,usage);
@@ -274,7 +284,7 @@ test('all gaps, possible rewrites and modeled calls have different denominators'
 test('agent gap denominator includes model switches and excludes main-thread intervals',()=>{
   let x=a('a',0),y=a('b',360),z=a('c',0,u(),{agentId:'z'}),w=a('d',360,u(),{agentId:'z'});
   w.message.model='claude-sonnet-5-5';
-  const d=collect([x,y,z,w]);
+  const d=timed([x,y,z,w]);
   assert.deepEqual(E.pauseStats(d.rows),{gaps:1,underHour:1,flagged:0,eligible:0});
   assert.equal(d.rows.filter(q=>q.pause).length,1);
   assert.equal(d.rows.filter(q=>q.pause)[0].aid,'');

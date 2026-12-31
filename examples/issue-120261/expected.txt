@@ -1,11 +1,11 @@
-Synthetic subagent transcript for anthropics/claude-code#120261
-line   gap(s)    read   write   flag   candidate
-   1        -       0   24000      -           -
-   2      299       0   24000      -           -
-   3      300       0   24000    yes       24000
-   4      360   23750     250      -           -
-   5      360       0   24000    yes       24000
-   6      360       0   24000    yes           -
-   7     3600       0   24000      -           -
-5 gaps >= 5 minutes, 4 under an hour, 3 flagged, 2 eligible for the cost model.
-PASS. Synthetic counters only. No cache service or account was contacted.
+Original reply-only fixture · 5 possible rewrites, 6 unknown request gaps, 0 modeled events.
+Synthetic clock fixture for anthropics/claude-code#120261 · milliseconds
+line  source   req-req   rep-req   rep-rep     read   write   rewrite   candidate
+   2     api         -         -         -        0   24000         -           -
+   4     api        16        15    305022        0   24000  possible           -
+   6     api    305055        48        49    23750     250         -           -
+   8     api    305001    305000    305018        0   24000  possible       24000
+  10    tool    300000    299982    300010        0   24000  possible       24000
+  12    tool   3600000   3599972   3600020        0   24000  possible           -
+  13       -         -         -    305010        0   24000  possible           -
+PASS · 5 possible rewrites, 2 in the request window, 2 modeled events.

@@ -57,11 +57,13 @@ async function check(kind){
     assert.equal(await p.locator('[data-track]').count(),13);
     assert.equal(await p.locator('[data-row]').count(),185);
     await has('.inspect-identity','A056');
-    await has('#trace-source','agent-a56.jsonl:12');
+    await has('#trace-source','agent-a56.jsonl:23');
+    await act('tr-timeinfo');await has('#dialog','api-request');await has('#dialog','agent-a56.jsonl:22');
+    await has('#dialog','05:26.099');await has('#dialog','05:24.899');await close();
     // The library, markers and the review transport share a selection and never edit logs.
     const at=async()=>Number(await l('#scope-plot').getAttribute('aria-valuenow'));
     assert.equal(await at(),157);
-    await act('origins');assert.equal(await p.locator('#dialog .issue-document a').count(),7);
+    await act('origins');assert.equal(await p.locator('#dialog .issue-document a').count(),10);
     await has('#dialog','120261');await close();
     await act('tr-addmark');await has('#mark-count','1');
     await act('tr-stepback');assert.equal(await at(),156);
@@ -70,7 +72,7 @@ async function check(kind){
     assert.equal(await p.locator('.take').count(),1);
     await act('tr-open-S001');await has('.jump-id','S001');
     await act('tr-search');await act('tr-marks');
-    await act('tr-goto-S025-156');await has('#trace-source','agent-a56.jsonl:12');
+    await act('tr-goto-S025-156');await has('#trace-source','agent-a56.jsonl:23');
     await act('tr-addmark');await has('#mark-count','0');await act('tr-library');
     await act('tr-loop');assert.equal(await l('[data-action=tr-loop]').getAttribute('aria-pressed'),'true');
     await act('tr-loop');
@@ -91,7 +93,7 @@ async function check(kind){
     await p.keyboard.press('Escape');assert.equal(await l('.monitor').isVisible(),true);
     await p.keyboard.press('h');assert.equal(await l('[data-action=tr-hand]').getAttribute('aria-pressed'),'true');
     await p.keyboard.press('a');await act('tr-all');await act('tr-call-156');await act('tr-monitor');
-    await has('#trace-source','agent-a56.jsonl:12');
+    await has('#trace-source','agent-a56.jsonl:23');
     console.log(kind,'library search, markers, bidirectional playback, scrubbing, hand tool and issue links OK');
     const hasDark=()=>p.evaluate(()=>document.documentElement.classList.contains('night'));
     await act('help');
@@ -113,7 +115,7 @@ async function check(kind){
     await p.mouse.move(slide.x+slide.width*.5+120,slide.y+slide.height/2,{steps:8});
     await p.mouse.up();
     await p.waitForFunction(v=>Number(document.querySelector('#trace-viewport').getAttribute('aria-valuenow'))>v+15,initialOffset);
-    await has('.hot','43,546');await has('#trace-source','agent-a56.jsonl:12');
+    await has('.hot','43,546');await has('#trace-source','agent-a56.jsonl:23');
     await scroll.press('End');
     await p.waitForFunction(()=>document.querySelector('#trace-viewport').getAttribute('aria-valuenow')==='100');
     await scroll.press('Home');
@@ -136,6 +138,7 @@ async function check(kind){
     await act('tr-tab-session');await has('#inspector','1,082,054');
     await act('tr-tab-call');
     await act('tr-sim');await has('.filters','S025');await has('.kv-grid','19');
+    await has('.titleblock','1 个会话');assert.doesNotMatch(await actual('.titleblock'),/28 个会话/);
     await act('nav-trace');
     await l('.raw-usage summary').click();await has('.raw-usage','cache_creation_input_tokens');
     await p.keyboard.press('Escape');assert.equal(await p.locator('.raw-usage[open]').count(),0);
@@ -192,8 +195,18 @@ async function check(kind){
     await l('#search').fill('absentTest');await has('#sessionTable','没有符合条件');await l('#search').fill('');
     await act('chip-all');await act('list-next');await act('list-prev');await act('sort-t');await act('group-A');await act('group-B');
     await act('nav-cache');await has('#cachePrices','1.68');
+    await l('#cache-track').selectOption('short');await has('.no-model','+$1.22');
+    assert.equal(await l('#reuse').isDisabled(),true);
+    await act('summary-gaps');await has('#gap-note','连续运行');await has('#gap-note','495,912');
+    assert.doesNotMatch(await actual('#gap-note'),/2,759,366|A056|Explore|studio-web/);await close();
+    await l('#cache-track').selectOption('window');await has('.variant-editor','2,759,366');
+    await has('#cachePrices','−$2.90');await l('#cache-track').selectOption('');
+    await l('#cache-kind').selectOption('Explore');
+    await act('summary-gaps');await has('#gap-note','按一种代理类型筛选');
+    assert.doesNotMatch(await actual('#gap-note'),/Explore|general-purpose|Plan|atlas|studio-web/);
+    await close();await l('#cache-kind').selectOption('');
     await l('#reuse').focus();await p.keyboard.press('Home');await has('#cachePrices','+$12.15');await p.keyboard.press('End');await has('#cachePrices','−$');
-    await l('.scrolltable [data-open] button').click();await has('#inspector','停顿后写入');
+    await l('.scrolltable [data-open] button').click();await has('#inspector','疑似重写');
     await act('nav-guard');await has('#replay','22');await has('#replay','预计提示');
     assert.equal(await p.locator('.replay-log tbody tr').count(),22);
     await act('showlog-every');assert.equal(await p.locator('.replay-log tbody tr').count(),77);
@@ -243,19 +256,62 @@ async function check(kind){
     await l('#files').setInputFiles(path.join(examples,'issue-120261','agent-cache-check.jsonl'));await closed();
     await act('nav-cache');
     const gapCount=async()=>p.locator('.cache-log tbody tr').count();
-    await act('summary-gaps');await has('#gap-note','3 / 4 (75.0%)');await has('#gap-note','48,000 / 120,250');
+    await act('summary-gaps');await has('#gap-note','3 / 4 (75.0%)');await has('#gap-note','0 / 120,250');
     const gapText=await actual('#gap-note');assert.doesNotMatch(gapText,/cache-check|S001|2026-12-20|A001/);
     const gapFile=await download('save-gaps');assert.equal(fs.readFileSync(gapFile,'utf8'),gapText);await close();
-    await act('rangeview-every');assert.equal(await gapCount(),5);await has('.cache-log','23,750');
-    await act('rangeview-eligible');assert.equal(await gapCount(),2);
-    await act('rangeview-suspect');assert.equal(await gapCount(),3);
+    await act('rangeview-every');assert.equal(await gapCount(),0);
+    await act('rangeview-missing');assert.equal(await gapCount(),6);await has('.cache-log','23,750');
+    await act('rangeview-eligible');assert.equal(await gapCount(),0);
+    await act('rangeview-suspect');assert.equal(await gapCount(),5);
+    assert.equal(await l('#reuse').isDisabled(),true);await has('.no-model','缺少请求间隔');
     await l('.cache-log [data-open] button').click();await has('#trace-source','agent-cache-check.jsonl:');
+    await act('import');await act('clockdemo');await closed();
+    await has('#trace-source','agent-clock-check.jsonl:4');await has('.gap-slot','16 ms');await has('.reply-slot','05:05.022');
+    await act('tr-timeinfo');await has('#dialog','agent-clock-check.jsonl:3');await has('#dialog','16 ms');await close();
+    await act('tr-note');await has('#trace-note','00:00.016');await has('#trace-note','05:05.022');
+    assert.doesNotMatch(await actual('#trace-note'),/clock-check|2026-12|msg-clock|S001|A001/);await close();
+    await act('nav-cache');await act('rangeview-diff');assert.equal(await gapCount(),2);await has('.cache-log','16 ms');
+    await has('.cache-log','23,750');await has('.cache-log','05:05.055');await has('.cache-log','49 ms');
+    await act('rangeview-short');assert.equal(await gapCount(),1);
+    await act('rangeview-suspect');assert.equal(await gapCount(),5);
+    await act('rangeview-eligible');assert.equal(await gapCount(),2);await has('.cache-log','≈05:00.000');
+    await has('.variant-editor','48,000');await has('.full-delta','+$0.05');
+    await l('#only-logged').check();assert.equal(await gapCount(),1);await has('.variant-editor','24,000');
+    await has('.full-delta','+$0.19');await act('export');await has('#gap-note','$0.728700');await has('#gap-note','24,000 / 144,250');await has('#gap-note','2 / 3 (66.7%)');
+    await has('#gap-note','两次请求均有匹配');await close();
+    for(const [axis,sizes] of [['request',[1,3,1]],['idle',[3,2,0]],['reply',[1,4,1]]]){
+      for(const [i,range] of ['short','window','long'].entries()){
+        const name='rangeview-cell_'+axis+'_'+range;
+        if(!sizes[i])continue;
+        await act(name);assert.equal(await gapCount(),sizes[i]);
+        assert.equal(await l('[data-action="'+name+'"]').getAttribute('aria-pressed'),'true');
+      }
+    }
+    await l('#cache-kind').selectOption('Explore');await l('#cache-track').selectOption('window');
+    await act('rangeview-cell_request_window');
+    await p.locator('.cache-log tbody button').nth(2).click();await has('#inspector','估算已排除');
+    await act('tr-timeinfo');await has('#dialog','排除估算间隔');await close();
+    await act('tr-note');await has('#trace-note','已排除估算时间');await close();
+    await act('nav-cache');assert.equal(await gapCount(),3);assert.equal(await l('#cache-kind').inputValue(),'Explore');
+    assert.equal(await l('#cache-track').inputValue(),'window');assert.equal(await l('#only-logged').isChecked(),true);await has('#cache-log-view','请求 → 请求');
+    await l('#only-logged').uncheck();await has('.variant-editor','48,000');
+    await act('rangeview-eligible');assert.equal(await gapCount(),2);
+    await act('rangeview-missing');assert.equal(await gapCount(),1);
+    await act('rangeview-every');assert.equal(await gapCount(),4);
+    await act('summary-gaps');await has('#gap-note','2 / 3 (66.7%)');await has('#gap-note','4 / 4 (100.0%)');await close();
+    await act('rangeview-diff');await p.locator('.cache-log tbody button').nth(1).click();
+    await has('#trace-source','agent-clock-check.jsonl:6');await has('#inspector','23,750');
+    assert.equal(await p.locator('#inspector .gap-check').count(),0);
+    await act('nav-cache');await act('clockdemo');await has('#trace-source','agent-clock-check.jsonl:4');
+    console.log(kind,'three clocks, evidence, demo and eligibility OK');
     await act('import');await act('demo');await closed();
     const first=D.sampleLogs()[0];
     await act('import');
     await l('#files').setInputFiles([
       one('marked.jsonl',fs.readFileSync(path.join(examples,'mock-projects',first.name),'utf8')),
       one('untagged.jsonl',JSON.stringify(privateLog))]);
+    await p.locator('#dialog [role=alert]').waitFor();await has('#dialog','不能混合');
+    await l('#files').setInputFiles([one('combined.jsonl',fs.readFileSync(path.join(examples,'mock-projects',first.name),'utf8')+'\n'+JSON.stringify(privateLog))]);
     await p.locator('#dialog [role=alert]').waitFor();await has('#dialog','不能混合');
     await l('#folders').setInputFiles(path.join(examples,'mock-projects'));await closed();
     await act('nav-home');await has('.hero-num','88.8%');

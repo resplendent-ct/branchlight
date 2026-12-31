@@ -296,7 +296,7 @@ body:not([data-page=trace]) #app{padding-bottom:calc(var(--foot-h) + 30px)}
 #bench .call-mark:hover i,#bench .call-mark:focus-visible i{height:calc(100% - 7px);background:white;box-shadow:0 0 0 1px #1118;transform:none}
 #bench .call-mark.chosen i{background:var(--cross);box-shadow:none}
 #bench .idle-gap{border-color:var(--console-gap);border-width:1px}
-#bench .idle-gap.gap-on b{color:var(--console-gap);background:var(--recess);font-size:11px;line-height:1.4}
+#bench .idle-gap.gap-on b{white-space:nowrap;color:var(--console-gap);background:var(--recess);font-size:11px;line-height:1.4}
 #bench[data-mode=pan] :is(.lane-axis,.rule-scale,.call-mark){cursor:grab;touch-action:none}
 #bench #trace-navigator{background:var(--rack);border-color:var(--box)}
 #bench .mini-scroll{background:var(--recess)}
@@ -740,7 +740,11 @@ body:not([data-page=trace]) #app .titleblock .subtext{font-size:11.5px;color:var
 .sensitivity-cursor{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--needle)}
 .sensitivity-cursor>i{width:10px;height:10px;transform:none;border-radius:50%;background:var(--needle);border:2px solid var(--hard);margin:-5px}
 .curve-notes{justify-content:space-between;padding-block:6px}
-.curve-notes b{margin-left:8px}
+.curve-notes b{margin-left:6px}
+#app .variant-chart .curve-notes{gap:5px 12px}
+#app .variant-chart .curve-notes b{font-size:12px}
+#app .variant-chart .full-delta.signal-text{color:var(--console-gap)}
+#app .variant-chart .full-delta.cool-text{color:var(--channelA)}
 #app .variant-chart .quiet-line{border-top:1px solid var(--dimline);padding:8px 16px}
 #cache-log-view{margin-inline:calc(-1 * var(--space))}
 .cache-log,.replay-log{width:100%;font-variant-numeric:tabular-nums;border-collapse:separate;border-spacing:0}
@@ -880,4 +884,155 @@ body[data-page=team] #app{padding-bottom:var(--foot-h)}
  .app-end [data-action=origins]{display:none}
 }
 @media(max-width:365px){#app .filters .seg button{padding-inline:8px}}
+}
+
+/* The ruler stays on reply time. Request evidence lives with the selected call. */
+@media screen {
+#bench .pair-grid .gap-slot .iconbtn {width:18px;height:16px;vertical-align:middle;margin-left:3px}
+#bench .pair-grid .gap-slot .ico {width:12px;height:12px}
+#bench .pair-grid .gap-slot dd {font:11.5px/1.2 var(--mono)}
+#bench .time-caution {display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;text-align:left;padding:6px 12px;font-size:11.5px;color:var(--flag);background:var(--recess)}
+#bench .time-caution .ico {width:13px;height:13px}
+#bench .time-caution:hover {text-decoration:underline}
+#bench .logtable .col-after{width:76px}
+#bench .logtable {min-width:720px}
+.timing-lines table {min-width:540px;width:100%;font-size:12px}
+.timing-lines :is(th,td) {text-align:left;padding:7px 10px;white-space:nowrap}
+.timing-lines tbody td {font:12px/1.65 var(--mono)}
+.timing-lines tbody td span {font-size:11px;color:var(--faint)}
+.timing-measures {display:flex;gap:9px 25px;flex-wrap:wrap}
+.timing-measures div {flex:1 0 135px;border-bottom:1px solid var(--dimline);padding:6px 0}
+.timing-measures span {color:var(--faint);font-size:12px}
+.timing-measures b {display:block;font:500 14px/1.8 var(--mono);color:var(--hard)}
+.assay-console {grid-template-columns:clamp(260px,21vw,342px) minmax(440px,1fr) minmax(355px,1.12fr)}
+.clock-panel {min-width:0;background:var(--shell);display:flex;flex-direction:column;border-right:3px solid var(--box)}
+.clock-matrix table {width:100%;font-size:11.5px;white-space:nowrap;border-collapse:collapse}
+#app .clock-matrix table :is(td,th) {text-align:right;padding:8px 9px;border-bottom:1px solid var(--dimline);color:var(--norm);font-weight:400}
+#app .clock-matrix table th:first-child {text-align:left;padding-left:13px}
+#app .clock-matrix table :is(td,th):last-child {padding-right:13px}
+#app .clock-matrix table thead th {font-size:11px;color:var(--faint);background:var(--recess)}
+#app .clock-matrix table tbody tr:first-child {background:var(--rack)}
+#app .clock-matrix table td,.clock-legend b {font:11.5px var(--mono)}
+#app .clock-matrix td span {color:var(--faint)}
+#app .clock-matrix .matrix-cell {font:inherit;color:inherit;line-height:22px;text-align:right;margin:-5px -4px;padding:0 4px;border-radius:2px;min-width:36px;background:none;border:0}
+#app .clock-matrix .matrix-cell:hover,#app .clock-matrix .matrix-cell[aria-pressed=true] {background:var(--bar);box-shadow:inset 0 -1px var(--console-gap)}
+#app .clock-matrix .matrix-cell[aria-pressed=true] b {color:var(--console-gap)}
+#app #cache-log-view .cache-log[data-gap="4"] :is(td,th):nth-child(4),
+#app #cache-log-view .cache-log[data-gap="5"] :is(td,th):nth-child(5),
+#app #cache-log-view .cache-log[data-gap="6"] :is(td,th):nth-child(6) {background:color-mix(in srgb,var(--console-gap) 7%,transparent);color:var(--hard)}
+#app .clock-matrix b {font-weight:500;color:var(--hard)}
+#app .clock-matrix tbody tr:first-child td:nth-child(4) b,.cache-log .clock-diff .req-value {color:var(--console-gap)}
+.clock-legend {line-height:1.5;word-break:keep-all}
+.clock-legend b {margin-left:4px}
+#app .clock-panel .quiet-line {padding:11px 13px 0}
+.clock-strict {display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;cursor:pointer;font-size:11.5px;color:var(--norm);margin:10px 13px 0}
+.clock-strict input {accent-color:var(--channelB);width:14px;height:14px;margin:0;cursor:pointer}
+.clock-excluded {margin-left:auto;font:11px var(--mono);color:var(--faint)}
+.clock-strict:has(input:checked) .clock-excluded {color:var(--console-gap)}
+.clock-tools {margin-top:auto;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 13px}
+#app .clock-tools button {font-size:11.5px}
+#app .kind-picker {display:flex;align-items:center;justify-content:space-between;margin:7px 14px 0;font-size:12px;gap:7px}
+#app .kind-picker select {max-width:62%;min-width:0;height:23px;border:1px solid var(--box);border-radius:3px;background:var(--recess);color:var(--hard);padding:0 4px;font-size:12px}
+#app .desk-stats.kv-grid>div {padding:4px 0}
+#app .no-model .desk-stats {margin:14px 16px}
+#app .no-model b {font:500 12.5px/1.8 var(--mono)}
+#app .variant-chart .curve-keys {gap:6px 15px;padding:10px 15px}
+#app .variant-chart .curve-keys b {font-size:12px}
+#app #cache-log-view .flat-tabs {height:auto;flex-wrap:wrap;min-width:0}
+#app #cache-log-view .flat-tabs button {height:31px;white-space:nowrap}
+#app #cache-log-view .flat-tabs button span {padding-left:6px;font:11px/1 var(--mono);color:var(--faint)}
+#app #cache-log-view button[aria-pressed=true] span {color:var(--console-gap)}
+#app #cache-log-view .cache-log :is(td,th) {padding-inline:10px}
+#app #cache-log-view .cache-log .req-value {font-weight:500}
+#app #cache-log-view .cache-log td:last-child .ico {width:13px;height:13px}
+#app #cache-log-view .cache-log tr:hover .req-value {color:inherit}
+#app #cache-log-view .cache-log th {text-align:right;font-size:11.5px}
+#app #cache-log-view .cache-log th:nth-child(-n+3) {text-align:left}
+@media (max-width:1119px){
+  .assay-console{grid-template-columns:285px minmax(0,1fr)}
+  .clock-panel{border:0}
+  .variant-chart{grid-column:1/-1;border-top:3px solid var(--box)}
+  .clock-legend{font-size:11px}
+}
+@media (max-width:745px){
+  .assay-console {grid-template-columns:minmax(0,1fr)}
+  .variant-editor{border-right:0}
+  .clock-panel{border-top:3px solid var(--box)}
+  #app .clock-matrix table :is(th,td){padding:7px 6px;font-size:11px}
+  #app #cache-log-view .flat-tabs button {font-size:11.5px;padding-inline:7px}
+  #app .clock-matrix table thead th{max-width:78px;white-space:normal}
+  #app #cache-log-view .cache-log :is(th,td){padding-inline:7px}
+  #app .clock-matrix table th:first-child{padding-left:9px}
+  #app .clock-matrix table :is(td,th):last-child{padding-right:9px}
+}
+}
+
+@media screen {
+#bench .pair-wrap,.pair-wrap.in-dialog{font-size:11.5px;text-align:left;color:var(--faint);background:var(--rack);--side-l:130px;--side-r:114px;--gutter:15px;overflow:hidden;line-height:1.35;min-width:0}
+#bench .pair-wrap{position:relative;z-index:3;margin-top:17px;border-top:2px solid var(--box);border-bottom:2px solid var(--box);--side-l:var(--axis)}
+.pair-title,.pair-keys,.pair-title button,.pair-axis-labels{display:flex;align-items:center}
+.pair-title{border-bottom:1px solid var(--box);padding:6px var(--gutter);gap:8px 14px;flex-wrap:wrap}
+.pair-title strong{font-weight:550;color:var(--hard)}
+.pair-keys{font-size:11px;gap:6px}
+.pair-keys i{margin-left:5px;width:7px;height:7px;background:var(--flag)}
+.pair-keys i:nth-child(2){background:var(--channelA);border-radius:50%}
+.pair-keys i:nth-child(3){height:10px;border-left:1.5px dashed var(--console-gap);width:1px;background:none}
+#bench .pair-title button{margin-left:auto;font-size:11.5px;color:var(--flag)}
+#bench .pair-title button .ico{height:13px;width:13px}
+.pair-chart{position:relative;padding:6px 0 7px;background:var(--recess)}
+.pair-axis-labels{margin:0 var(--side-r) 6px var(--side-l);justify-content:space-between;color:var(--faint);font:10.5px/16px var(--mono)}
+.pair-scale{position:absolute;inset:26px var(--side-r) 8px var(--side-l);background:linear-gradient(to right,var(--dimline) 1px,transparent 1px) 0 0/25% auto;border-right:1px solid var(--dimline);pointer-events:none}
+.pair-tick{position:absolute;top:-2px;bottom:0;width:1px;border-left:1px dashed var(--console-gap)}
+.pair-lane{display:grid;grid-template-columns:var(--side-l) minmax(0,1fr) var(--side-r);min-height:28px;align-items:center;padding-block:1px;position:relative}
+.pair-lane>:first-child{font:11.5px/1.35 var(--mono);color:var(--norm);padding:2px var(--gutter);text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pair-lane:last-child>:first-child{color:var(--hard);font-weight:550}
+#bench .pair-wrap button:hover{text-decoration:underline;color:var(--flag)}
+.pair-lane .pair-length{text-align:right;font:11.5px/1.35 var(--mono);margin-right:var(--gutter);color:var(--hard);white-space:nowrap}
+.pair-axis{height:1px;background:var(--dimline);position:relative}
+.pair-run{display:block;height:9px;margin-top:-4px;position:absolute;background:color-mix(in srgb,var(--channelB) 35%,transparent);border-block:1px solid var(--channelB)}
+.pair-run.inferred{border-style:dashed}
+.pair-run:before,.pair-run:after{content:'';position:absolute;top:50%;left:0;transform:translate(-50%,-50%);height:10px;width:4px;background:var(--flag)}
+.pair-run:after{left:100%;width:7px;height:7px;border-radius:50%;background:var(--channelA);box-shadow:0 0 0 1px var(--recess)}
+#bench .pair-wrap{margin-top:15px}
+@media(max-width:620px) {
+  #bench .pair-wrap,.pair-wrap.in-dialog{--gutter:9px;--side-r:100px;--side-l:94px}
+  .pair-title{gap:4px 10px}
+  .pair-lane>:first-child,.pair-lane .pair-length{font-size:10.5px}
+  .pair-keys{font-size:10.5px}
+  .pair-title strong {font-size:11px}
+  .pair-title .pair-keys {order:3;flex-basis:100%}
+  .pair-wrap.in-dialog .pair-title strong{display:none}
+  .pair-wrap.in-dialog .pair-title .pair-keys{justify-content:flex-start}
+  .timing-measures{gap:3px}
+  .timing-measures div{display:flex;align-items:center;justify-content:space-between;flex-basis:100%;padding:3px 0}
+  .timing-measures b{font-size:12px}
+  .timing-lines table,.timing-lines tr,.timing-lines tbody,.timing-lines td,.timing-lines th{display:block;min-width:0}
+  .timing-lines thead{position:absolute;width:1px;overflow:hidden;height:1px;clip-path:inset(50%)}
+  .timing-lines tr{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .timing-lines tbody :is(td,th){font-size:11px;padding:3px 6px;white-space:normal;overflow-wrap:anywhere}
+  .timing-lines tbody td:nth-child(n+3){grid-column:1/-1}
+  .timing-lines tbody td:nth-child(n+3):before{content:attr(data-label);margin-right:9px;font-size:11px;color:var(--faint)}
+  .timing-lines tr th,.timing-lines tr td:nth-child(2){text-align:left;background:var(--rack)}
+}
+}
+@media screen {
+#dialog .timing-lines table tbody :is(td,th){height:auto;text-align:left;vertical-align:top}
+#dialog .timing-lines table tbody td {font:11.5px/1.55 var(--mono)}
+#dialog .timing-lines table tbody th {vertical-align:middle}
+#bench .pair-grid .reply-slot dd {padding-right:1px}
+#bench .inside-lanes:has(.pair-wrap)>.canvas-lines,
+#bench .inside-lanes:has(.pair-wrap)>.grid-layer {bottom:auto;height:var(--track-height)}
+#bench .inside-lanes:has(.pair-wrap):before {bottom:auto;height:var(--track-height)}
+#bench .pair-wrap {margin-top:0}
+#bench .pair-wrap .pair-title {padding-block:8px}
+#bench .pair-wrap .pair-lane {min-height:34px}
+#bench .pair-wrap .pair-chart {padding-bottom:13px}
+#bench .pair-wrap .pair-scale {bottom:13px}
+#bench .pair-grid .gap-slot:has(.step-back) .step-back {font:11.5px var(--mono)}
+#bench .inspect-body:has(.time-caution) .pair-grid .reply-slot dd {color:var(--console-gap)}
+@media(max-width:620px) {
+  #dialog .timing-lines table tbody :is(td,th){white-space:normal;overflow-wrap:anywhere;padding:4px 7px}
+  #dialog .timing-lines table tbody td {font-size:11px}
+  #dialog .timing-lines table tbody td:nth-child(2){text-align:right}
+}
 }

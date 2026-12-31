@@ -43,6 +43,7 @@ function sampleLogs() {
           if(!aid&&b&&run===0&&d%3===0&&i===12)blocks.push({type:'tool_use',id:'workflow_'+d,name:'Workflow',input:{}});
           if(!blocks.length)blocks.push({type:'text',text:'Sample'});
           const id='msg_demo_'+(++serial);
+          push('api-request',{id:'req_'+id,timestamp:new Date(t-1200).toISOString()});
           blocks.forEach((block,k)=>push('assistant',{requestRef:'req_'+id,apiBlockIndex:k,promptCacheRequested:ttl,turnPromptId:prompt,
             message:{role:'assistant',id,model,usage,content:[block]}}));
         }
@@ -66,4 +67,38 @@ function demoData(engine){
   for(const f of sampleLogs()){c.begin(f.name);for(const row of f.lines)c.accept(row);}
   return c.finish();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={sampleLogs,demoData};
+
+// Seven synthetic calls with a slow reply, a slow tool and an unknown start.
+// Every field is constructed here. The CLI fixture and offline demo are identical.
+function clockSample(){
+  const start=Date.UTC(2026,11,20,12);
+  const iso=ms=>new Date(start+ms).toISOString();
+  const base={branchlightSyntheticFixture:true,sessionId:'synthetic-clocks',agentId:'clock-check',
+    attributionAgent:'Explore',version:'2.1.346',cwd:'/synthetic/clock-check'};
+  const lines=[];
+  function call(begin,end,read,source='api'){
+    const ref='clock-'+(lines.length+1),write=24000-read;
+    if(source==='api')lines.push({...base,type:'api-request',id:ref,timestamp:iso(begin)});
+    if(source==='tool')lines.push({...base,type:'user',timestamp:iso(begin),
+      message:{role:'user',content:[{type:'tool_result',content:'Synthetic result'}]}});
+    const usage={input_tokens:13,output_tokens:11,cache_read_input_tokens:read,cache_creation_input_tokens:write,
+      cache_creation:{ephemeral_5m_input_tokens:write,ephemeral_1h_input_tokens:0}};
+    lines.push({...base,type:'assistant',timestamp:iso(end),...(source==='api'?{requestRef:ref}:{}),
+      message:{role:'assistant',id:'msg-'+ref,model:'claude-sonnet-4-6',usage}});
+  }
+  call(0,1,0);
+  call(16,305023,0);                  // Short request gap, long response
+  call(305071,305072,23750);          // Long request gap, read preserved
+  call(610072,610090,0);              // Wait before next request, large write
+  call(910072,910100,0,'tool');       // Exactly 5 min using an estimate
+  call(4510072,4510120,0,'tool');     // Exactly 1 h
+  call(null,4815130,0,'missing');     // No request evidence
+  return {name:'agent-clock-check.jsonl',lines};
+}
+function clockDemo(engine){
+  const file=clockSample(),c=engine.newCollector();
+  c.begin(file.name);
+  for(const entry of file.lines)c.accept(entry);
+  return c.finish();
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={sampleLogs,demoData,clockDemo,clockSample};

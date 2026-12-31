@@ -1,0 +1,11 @@
+2.1.346 (Claude Code)
+Waiting 305 seconds in the first Read hook before the second request.
+Local reply 1 start write 0 read 0
+Local reply 2 child-1 write 24000 read 0
+Local reply 3 child-2 write 24000 read 0
+Local reply 4 child-3 write 250 read 23750
+Local reply 5 finish write 0 read 0
+Milliseconds between arrivals at the local stub: 305081.2 48.0
+full · [{"source":"api","request":null,"afterReply":null,"reply":null,"read":0,"write":24000,"rewrite":false,"candidate":0},{"source":"api","request":305095,"afterReply":305094,"reply":305095,"read":0,"write":24000,"rewrite":true,"candidate":24000},{"source":"api","request":48,"afterReply":47,"reply":48,"read":23750,"write":250,"rewrite":false,"candidate":0}]
+legacy · [{"source":"user","request":null,"afterReply":null,"reply":null,"read":0,"write":24000,"rewrite":false,"candidate":0},{"source":"tool","request":305081,"afterReply":305073,"reply":305095,"read":0,"write":24000,"rewrite":true,"candidate":24000},{"source":"tool","request":66,"afterReply":44,"reply":48,"read":23750,"write":250,"rewrite":false,"candidate":0}]
+PASS · real CLI timestamps, synthetic counters. No remote cache behavior was tested.

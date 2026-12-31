@@ -1,0 +1,11 @@
+2.1.346 (Claude Code)
+Local reply 1 start write 0 read 0
+Local reply 2 child-1 write 24000 read 0
+Waiting 305 seconds before the second synthetic child response.
+Local reply 3 child-2 write 24000 read 0
+Local reply 4 child-3 write 250 read 23750
+Local reply 5 finish write 0 read 0
+Milliseconds between arrivals at the local stub: 16.5 305037.0
+full · [{"source":"api","request":null,"afterReply":null,"reply":null,"read":0,"write":24000,"rewrite":false,"candidate":0},{"source":"api","request":17,"afterReply":16,"reply":305018,"read":0,"write":24000,"rewrite":true,"candidate":0},{"source":"api","request":305037,"afterReply":35,"reply":35,"read":23750,"write":250,"rewrite":false,"candidate":0}]
+legacy · [{"source":"user","request":null,"afterReply":null,"reply":null,"read":0,"write":24000,"rewrite":false,"candidate":0},{"source":"tool","request":20,"afterReply":12,"reply":305018,"read":0,"write":24000,"rewrite":true,"candidate":0},{"source":"tool","request":305016,"afterReply":10,"reply":35,"read":23750,"write":250,"rewrite":false,"candidate":0}]
+PASS · real CLI timestamps, synthetic counters. No remote cache behavior was tested.

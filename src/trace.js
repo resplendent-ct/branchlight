@@ -27,6 +27,78 @@ const elapsed=(ms,fine=false)=>{
   const h=Math.floor(ms/3600000),m=Math.floor(ms/60000)%60,sec=Math.floor(ms/1000)%60;
   return (h?String(h)+':':'')+pad2(m)+':'+pad2(sec)+(fine?'.'+String(ms%1000).padStart(3,'0'):'');
 };
+
+const clockDuration=(ms,estimate=false)=>{
+  if(ms==null)return '—';
+  return (estimate?'≈':'')+(ms<1000?ms+' ms':elapsed(ms,true));
+};
+const clockOrigin=key=>key==='api'?'api-request':key==='user'?'≈ user':key==='tool'?'≈ tool_result':'—';
+
+// Independent, linear time scale for one pair. A slow reply can span a whole
+// bucket even when two adjacent request starts would overlap on the ruler.
+function pairStrip(id,detail=false){
+  const active=tr.rows[id],priorId=tr.before[id],prior=tr.rows[priorId];
+  if(!prior||!active||active.interval==null)return '';
+  const origin=prior.start,span=Math.max(1,active.t-origin);
+  const pos=v=>100*(v-origin)/span;
+  const labels=[t('上次','Previous'),t('本次','Selected')];
+  const spans=[[prior,priorId],[active,id]].map(([row,k],j)=>{
+    const near=pos(row.start),far=pos(row.t),guess=row.clock!=='api';
+    const start=clockDuration(row.start-origin),end=clockDuration(row.t-origin);
+    const title=`#${k+1} · ${clockOrigin(row.clock)} ${start} → ${end}`;
+    const name=`${labels[j]}　#${k+1}`;
+    return `<div class="pair-lane">
+      ${detail?`<span>${name}</span>`:button('tr-select-'+k,name,'','jump-pair',`title="${title}"`)}
+      <span class="pair-axis" title="${title}"><i class="pair-run${guess?' inferred':''}" style="left:${near}%;width:${far-near}%"></i></span>
+      <span class="pair-length">${clockDuration(row.t-row.start,guess)}</span>
+    </div>`;
+  }).join('');
+  const tick=span>60*E.MINUTE?60*E.MINUTE:span>5*E.MINUTE?5*E.MINUTE:null;
+  const mark=tick?`<i class="pair-tick" style="left:${100*tick/span}%"></i>`:'';
+  const name=t('请求到回复','Request to reply');
+  return `<div class="pair-wrap${detail?' in-dialog':''}">
+    <div class="pair-title"><strong>${rowLabel(active)}　${name}</strong>
+      <span class="pair-keys"><i></i>${t('请求','Request')} <i></i>${t('回复','Reply')}${tick?` <i></i>${tick/60000} min`:''}</span>
+      ${detail?'':button('tr-timeinfo',t('计时来源','Timing sources')+icon('next'),'','pair-source')}</div>
+    <div class="pair-chart">
+      <div class="pair-axis-labels"><span>0</span><span>${clockDuration(span)}</span></div>
+      <div class="pair-scale">${mark}</div>${spans}
+    </div>
+  </div>`;
+}
+function clockDetail(){
+  const i=tr.choice,row=tr.rows[i],prior=tr.rows[tr.before[i]];
+  if(!row)return;
+  const fileLine=(file,line)=>esc(data.meta.files[file])+':'+line;
+  const line=(r,name)=>`<tr><th scope="row">${name}</th><td>${r.ambiguousStart?t('记录冲突','Conflict'):clockOrigin(r.clock)}</td>
+      <td data-label="${t('请求','Request')} UTC">${r.start==null?'—':`${E.date(r.start)} ${stampUTC(r.start)}<br><span>${fileLine(r.file,r.startLine)}</span>`}</td>
+      <td data-label="${t('回复','Reply')} UTC">${E.date(r.t)} ${stampUTC(r.t)}<br><span>${fileLine(r.replyFile,r.replyLine)}</span></td></tr>`;
+  const pair=prior&&row.replyGap!=null;
+  const summary=pair?[
+    [t('请求 → 请求','Request → request'),clockDuration(row.interval,row.estimated)],
+    [t('回复 → 请求','Reply → request'),clockDuration(row.idleGap,row.clock!=='api')],
+    [t('回复 → 回复','Reply → reply'),clockDuration(row.replyGap)]
+  ]:[];
+  const reason=pair&&(row.ambiguousStart||prior.ambiguousStart)?t('请求时间记录冲突，这对调用未计入试算。','Conflicting request records. This pair is excluded from the model.'):
+      row.candidate&&!E.candidateTokens(row,loggedOnly)?t('试算已排除估算间隔。','The model excludes estimated gaps.'):
+      row.candidate?t(`其中 ${n(row.candidate)} 个 5 分钟写入 token 纳入试算。`,`${n(row.candidate)} five-minute write tokens qualify for the model.`):
+      !row.rewrite?t('读写量未满足疑似重写条件。','Token counts do not meet the rewrite criteria.'):
+      !row.aid?t('只对子代理进行试算。','Only subagent calls are modeled.'):
+      row.interval==null?t('缺少有效的请求间隔，未计入试算。','Request timing unavailable. Excluded from the model.'):
+      row.interval<E.MINUTE*5?t('两次请求相隔不足 5 分钟，未计入试算。','Requests were less than 5 minutes apart. Excluded from the model.'):
+      row.interval>=E.MINUTE*60?t('请求间隔达到 1 小时，未计入试算。','Request gap is at least one hour. Excluded from the model.'):
+      t('没有符合条件的 5 分钟写入或单价，未计入试算。','No qualifying 5-minute writes or price. Excluded from the model.');
+  const note=row.disagrees&&row.interval<5*E.MINUTE?t('只有回复间隔达到 5 分钟。','Only the reply gap reaches five minutes.'):
+    row.disagrees&&row.replyGap<5*E.MINUTE?t('回复时间相近，但两次请求至少相隔 5 分钟。','The replies are close together, but the requests are at least five minutes apart.'):'';
+  show('timing',`${rowLabel(row)}　#${i+1}　${t('计时来源','Timing sources')}`,`
+    ${pairStrip(i,true)}<div class="scrolltable timing-lines"><table><thead><tr><th>${t('调用','Call')}</th><th>${t('来源','Source')}</th><th>${t('请求','Request')} UTC</th><th>${t('回复','Reply')} UTC</th></tr></thead>
+    <tbody>${pair?line(prior,t('上次','Previous')):''}${line(row,t('本次','Selected'))}</tbody></table></div>
+    ${summary.length?`<div class="timing-measures">${summary.map(([title,value])=>`<div><span>${title}</span><b>${value}</b></div>`).join('')}</div>`:''}
+    <p>${note}${note?' ':''}${row.rewrite?t('读写量符合疑似重写条件。','Token counts suggest a possible rewrite.')+' ':''}${reason}</p>
+    <p class="note">${t('优先使用与 requestRef 匹配的 api-request 时间。≈ 表示用用户输入或工具返回时间估算。时间线按首条有效回复绘制，流式用量可能来自后续行。时间均为客户端记录。','Request times come from api-request entries linked by requestRef. ≈ marks an estimate from user input or a tool result. The timeline uses the first logged reply. Usage may come from a later fragment. Times reflect the client log.')}</p>`,
+    'large',`${link('method',t('判定规则','Rules'))}${button('close',t('完成','Done'),'check','btn sm primary')}`);
+}
+
 let showInspector=true;
 let traceIndex=null, tr=null, drag=null, reflowToken=0;
 let inspectorWidth=312, fraction=.45;
@@ -50,13 +122,13 @@ function prepareTrace(sid,requested){
   rows.forEach((r,i)=>{
     if(!laneMap.has(r.aid))laneMap.set(r.aid,{aid:r.aid,ids:[],name:agentMap.get(r.aid)?.kind||'',w:0});
     const lane=laneMap.get(r.aid);
-    before.push(lane.ids.at(-1));
+    before.push(r.replyGap==null?undefined:lane.ids.at(-1));
     lane.ids.push(i);lane.w+=r.w;positions.set(r,i);
   });
   const lanes=Array.from(laneMap.values()).sort((a,b)=>!a.aid?-1:!b.aid?1:a.ids[0]-b.ids[0]);
-  const pauses=rows.map((r,i)=>r.pause?i:-1).filter(i=>i>=0);
+  const pauses=rows.map((r,i)=>r.rewrite?i:-1).filter(i=>i>=0);
   // Examine the largest write just past the 5-minute boundary. Keep endpoints accessible.
-  const near=pauses.filter(i=>rows[i].pause<6*E.MINUTE);
+  const near=pauses.filter(i=>rows[i].pause&&rows[i].pause<6*E.MINUTE);
   const pool=near.length?near:pauses.length?pauses:rows.map((r,i)=>i);
   const choice=positions.get(requested)??pool.reduce((a,b)=>rows[b].w>rows[a].w?b:a,pool[0]);
   const home={a:0,b:span};
@@ -126,21 +198,21 @@ function drawTimeline(scrollToChoice=false){
     const mode=!lane.aid?'root-track':lane.name.toLowerCase().startsWith('explore')?'explore-track':lane.name.toLowerCase().startsWith('plan')?'plan-track':'agent-track';
     let blocks=timelineClips(lane,width,isSelected),arc='',prev=-100;
     for(const i of lane.ids){
-      const call=tr.rows[i],ms=timeAt(i),start=ms-call.pause;
-      if(ms<tr.view.a||ms>tr.view.b+call.pause)continue;
-      if(call.pause){
+      const call=tr.rows[i],ms=timeAt(i),start=ms-(call.replyGap||0);
+      if(ms<tr.view.a||ms>tr.view.b+(call.replyGap||0))continue;
+      if(call.rewrite&&call.replyGap>=5*E.MINUTE){
         const a=Math.max(tr.view.a,start),b=Math.min(tr.view.b,ms);
         const from=viewX(a),w=(b-a)*100/span;
         const shift=marker&&Math.abs(pos-(from+w*.5))*width/100<23?(pos<from+w*.5?29:-29):0;
         const full=a===start&&b===ms;
-        if(w>0&&i===current)arc+=`<span class="idle-gap${i===current?' gap-on':''}" style="left:${from}%;width:${w}%">${full&&(b-a)*px>(shift?110:63)?`<b style="margin-left:${shift}px">${elapsed(call.pause)}</b>`:''}</span>`;
+        if(w>0&&i===current)arc+=`<span class="idle-gap${i===current?' gap-on':''}" style="left:${from}%;width:${w}%">${full&&(b-a)*px>(shift?167:108)?`<b style="margin-left:${shift}px">${t('回复','Reply')} ${elapsed(call.replyGap)}</b>`:''}</span>`;
       }
       if(ms>tr.view.b)continue;
       const x=(ms-tr.view.a)*px;
-      if(x-prev<1.7&&i!==current&&!call.pause)continue;
+      if(x-prev<1.7&&i!==current&&!call.rewrite)continue;
       prev=x;
       const label=`${rowLabel(call)}   ${elapsed(ms,true)}   ${t('写入','Write')} ${n(call.w)}`;
-      blocks+=`<button type="button" class="call-mark${call.pause?' gap-mark':''}${i===current?' chosen':''}${inRange(ms)?'':' dimmed'}"
+      blocks+=`<button type="button" class="call-mark${call.rewrite?' gap-mark':''}${i===current?' chosen':''}${inRange(ms)?'':' dimmed'}"
         data-point="${i}" data-action="tr-call-${i}" style="left:${viewX(ms)}%" aria-label="${esc(label)}" aria-pressed="${i===current}" tabindex="${i===current?0:-1}"><i></i></button>`;
     }
     return `<div class="lane ${mode}${tr.scope!=='all'&&tr.scope!=='gaps'&&tr.scope!==id?' muted-lane':''}${isSelected?' active-lane':''}" data-track="${id}">
@@ -150,7 +222,8 @@ function drawTimeline(scrollToChoice=false){
       <div class="lane-axis" data-scale data-lane="${index}">${arc}${blocks}</div>
     </div>`;
   };
-  body.innerHTML=`<div class="inside-lanes" style="--lane-h:${h}px">${tr.lanes.map(laneHtml).join('')}${timeLine}</div>`;
+  const detail=r&&tr.lanes.length*h+175<avail&&tr.inspect!=='session'?pairStrip(current):'';
+  body.innerHTML=`<div class="inside-lanes" style="--lane-h:${h}px;--track-height:${h*tr.lanes.length}px">${tr.lanes.map(laneHtml).join('')}${timeLine}${detail}</div>`;
   // Non-overlay scrollbars reduce the width of the tracks but not the ruler.
   $('#trace-navigator').style.paddingRight=$('#trace-ruler').style.paddingRight=(body.offsetWidth-body.clientWidth)+'px';
   body.scrollTop=old;
@@ -164,13 +237,13 @@ function drawTimeline(scrollToChoice=false){
   syncTimelineTools();
   const summary=$('#trace-summary');
   summary.innerHTML=`<span>${tr.rows.length} ${t('次调用',tr.rows.length===1?'call':'calls')}　${sub} ${t('个子代理',sub===1?'agent':'agents')}</span>
-    <span class="trace-key"><span><i class="key-norm"></i>${t('模型调用','Model call')}</span><span><i class="key-gap"></i>${t('停顿后写入','Write after gap')}</span></span>
+    <span class="trace-key"><span><i class="key-norm"></i>${t('模型调用','Model call')}</span><span><i class="key-gap"></i>${t('疑似重写','Possible rewrite')}</span></span>
     <span class="gesture-label">${tr.range?rangeName+' · '+inRangeIDs.length+t(' 次',' calls')+' · '+short(rangeTotal)+' tokens':zoomed?t('横向滚动平移　双击复位','Scroll horizontally to pan · Double-click to fit'):t('拖动框选　← → 切换调用','Drag to select · ← → Step')}</span>`;
 }
 function traceScopeIDs(){
   const ids=tr.inRangeIDs;
   if(tr.scope==='all')return [...ids];
-  if(tr.scope==='gaps')return ids.filter(i=>tr.rows[i].pause);
+  if(tr.scope==='gaps')return ids.filter(i=>tr.rows[i].rewrite);
   const aid=tr.scope==='main'?'':tr.scope;
   return ids.filter(i=>tr.rows[i].aid===aid);
 }
@@ -197,21 +270,21 @@ function callsTable(focus=true){
   const cols=[
     ['t',t('相对时间','Elapsed'),'timing'],['aid',t('轨道','Track'),'role'],['model',t('模型','Model'),'model'],
     ['i',t('输入','Input'),'in'],['r',t('缓存读取','Cache read'),'reads'],['w',t('缓存写入','Cache write'),'writes'],
-    ['o',t('输出','Output'),'out'],['pause',t('停顿','Gap'),'after'],['usd',t('参考价','Est. USD'),'price']
+    ['o',t('输出','Output'),'out'],['interval',t('请求间隔','Req. gap'),'after'],['usd',t('参考价','Est. USD'),'price']
   ];
   const oldY=list.scrollTop,x=list.scrollLeft;
   let usable=0;
   const header=cols.map(([k,title,cls])=>`<th scope="col" class="col-${cls}" ${tr.sort===k?`aria-sort="${tr.asc?'ascending':'descending'}"`:''}>
       ${button('tr-sort-'+k,title+(tr.sort===k?icon(tr.asc?'rise':'fall'):''),'','sort-trace')}</th>`).join('');
   list.innerHTML=`<table class="logtable"><thead><tr>${header}</tr></thead><tbody>${rows.map(i=>{
-    const row=tr.rows[i],pause=row.pause>0,key=tr.choice===i;
+    const row=tr.rows[i],pause=row.rewrite,key=tr.choice===i;
     if(key)usable++;
     return `<tr data-row="${i}" data-action="tr-row-${i}" class="${key?'hot':''} ${pause?'after-gap':''}"${key?' aria-current="true"':''}>
       <td class="col-timing"><button type="button" class="time-code" tabindex="${key?0:-1}" aria-label="${esc(rowLabel(row))} ${elapsed(timeAt(i),true)}"><i></i>${elapsed(timeAt(i),true)}</button></td>
       <td class="col-role">${rowLabel(row)}</td><td class="col-model" title="${esc(row.model)}">${nameOf(row.model)}</td>
       <td class="col-in">${readVal(row,'i')}</td><td class="col-reads">${readVal(row,'r')}</td>
       <td class="col-writes"><div><span class="volume-line"><i style="width:${row.w/peaks*100}%"></i></span>${readVal(row,'w')}</div></td>
-      <td class="col-out">${readVal(row,'o')}</td><td class="col-after">${pause?elapsed(row.pause):'—'}</td>
+      <td class="col-out">${readVal(row,'o')}</td><td class="col-after">${row.interval==null?'—':(row.estimated?'≈':'')+(row.interval<1000?row.interval+' ms':elapsed(row.interval))}</td>
       <td class="col-price">${esc(dollars(row.usd))}${row.upper!==row.usd?'*':''}</td>
     </tr>`;
   }).join('')}</tbody></table>${ids.length?'':`<div class="none-trace">${t('该范围内没有符合条件的调用。','No matching calls in this range.')} ${button('tr-reset',t('显示全部','Show all'),'','link')}</div>`}
@@ -231,7 +304,7 @@ function callsTable(focus=true){
 function traceNote(){
   const focus=tr.inspect!=='session',i=tr.choice;
   const rows=focus?[tr.rows[tr.before[i]],tr.rows[i]].filter(Boolean):tr.inRangeIDs.map(id=>tr.rows[id]);
-  const text=R.excerpt(rows,focus,tr.range?.a||0,tr.range?.b??(tr.last-tr.first),tr.first,demo,lang);
+  const text=R.excerpt(rows,focus,tr.range?.a||0,tr.range?.b??(tr.last-tr.first),tr.first,demo,lang,loggedOnly);
   if(!text)return;
   const title=focus?t('本次与上次调用','Selected and previous calls'):tr.range?t('选区内的所有轨道','All tracks in selection'):t('完整会话','Entire session');
   show('trace-note',title,`
@@ -260,26 +333,32 @@ function inspector(){
     ].filter((v,i)=>(r.presence&(1<<i))&&!(i>=4&&r.conflict));
     const price=r.usd===null?t('未知','Unknown'):esc(dollars(r.usd))+(r.upper!==r.usd?' – '+esc(dollars(r.upper)):'');
     const agent=r.aid?`${r.aid}　${esc(ag?.kind||t('子代理','Subagent'))}`:t('主会话','Main thread');
-    const offset=prev?r.t-prev.t:0;
-    const prevLink=prev?button('tr-select-'+before,elapsed(offset,true)+icon('prev'),'','step-back',`title="${t('定位同轨上一次调用','Go to previous call on this track')}"`):'—';
+    const prevLink=prev?button('tr-select-'+before,clockDuration(r.interval,r.estimated)+icon('prev'),'','step-back',`title="${t('定位同轨上一次调用','Go to previous call on this track')}" aria-label="${t('同轨上次调用','Previous call on track')} ${clockDuration(r.interval,r.estimated)}"`):'—';
     content+=`<div class="inspect-identity"><strong>${agent}</strong><span>#${String(i+1).padStart(String(tr.rows.length).length,'0')}</span></div>`;
     content+=`<dl class="properties pair-grid">
-      ${item(t('时间 UTC','Time UTC'),stampUTC(r.t),'tnum utc-slot')}
+      ${item(t('回复 UTC','Reply UTC'),stampUTC(r.t),'tnum utc-slot')}
       ${item(t('版本','Version'),esc(r.v),'tnum version-slot')}
       ${item(t('模型','Model'),nameOf(r.model)+(r.fast?' · Fast':''),'model-slot')}
       ${item('TTL',r.five&&r.hour?t('混合','Mixed'):r.five?'5 min':r.hour?'1 h':'—','tnum ttl-slot')}
-      ${item(t('同轨间隔','Track gap'),prevLink,'tnum gap-slot')}
+      ${item(t('请求间隔','Request gap')+(r.estimated?t(' · 估算',' · est.'):'')+iButton('tr-timeinfo','info',t('计时来源','Timing sources')),prevLink,'tnum gap-slot')}
+      ${prev?item(t('回复间隔','Reply gap'),clockDuration(r.replyGap),'tnum gap-slot reply-slot'):''}
     </dl>`;
     const stats=[['i',t('未缓存输入','Input')],['r',t('缓存读取','Cache read')],['w',t('缓存写入','Cache write')],['o',t('输出','Output')]];
     content+=`<div class="property-set usage-block"><table class="inspect-diff">
       <thead><tr><th>Tokens</th><th>${t('上次','Previous')}</th><th>${t('本次','Selected')}</th></tr></thead>
-      <tbody>${stats.map(([key,label])=>`<tr class="${key==='w'&&r.pause?'watch':''}"><td>${label}</td><td>${prev?readVal(prev,key):'—'}</td><td>${readVal(r,key)}</td></tr>`).join('')}</tbody>
+      <tbody>${stats.map(([key,label])=>`<tr class="${key==='w'&&r.rewrite?'watch':''}"><td>${label}</td><td>${prev?readVal(prev,key):'—'}</td><td>${readVal(r,key)}</td></tr>`).join('')}</tbody>
       </table><dl>${item(t('API 参考价','List price')+iButton('method','info',t('单价与字段说明','Prices and calculation')),price,'tnum')}</dl></div>`;
-    if(r.pause){
-      const fits=r.aid&&r.candidate;
+    if(r.rewrite){
+      const fits=r.aid&&E.candidateTokens(r,loggedOnly);
       content+=`<div class="gap-check" title="${t('时间与用量只能筛出可疑写入，无法确认前缀相同。','Timing and usage do not establish prefix identity.')}">
-         <div><i class="key-gap"></i><span>${t('停顿后写入','After gap')}</span>
-         ${fits?button('tr-sim',`<span>${t('可试算','Eligible')} <b>${n(r.candidate)}</b></span><span>${t('试算','Model')}${icon('next')}</span>`,'','inspect-link',`title="${t('按此会话试算','Model this session')}" aria-label="${t('按此会话试算','Model this session')}"`):`<span>${t('不计入试算','Excluded')}</span>`}</div></div>`;
+         <div><i class="key-gap"></i><span>${t('疑似重写','Possible rewrite')}</span>
+         ${fits?button('tr-sim',`<span>${t('可试算','Eligible')} <b>${n(r.candidate)}</b></span><span>${t('试算','Model')}${icon('next')}</span>`,'','inspect-link',`title="${t('按此会话试算','Model this session')}" aria-label="${t('按此会话试算','Model this session')}"`):`<span>${r.candidate?t('估算已排除','Estimate excluded'):r.interval==null?t('时间未知','Unknown gap'):r.interval<5*E.MINUTE?t('不足 5 分钟','Under 5 min'):r.interval>=60*E.MINUTE?t('至少 1 小时','At least 1 h'):t('不计入试算','Excluded')}</span>`}</div></div>`;
+    }
+    if(prev&&!r.rewrite&&(r.disagrees||r.interval==null)){
+      const text=r.interval==null?t('请求时间不足，无法试算','Request gap unavailable'):
+        r.interval<5*E.MINUTE?t('仅回复间隔达到 5 分钟','Only replies are ≥5 min apart'):
+        r.replyGap<5*E.MINUTE?t('仅请求间隔达到 5 分钟','Only requests are ≥5 min apart'):t('两种计时跨过 1 小时分界','Clocks differ at the 1 h boundary');
+      content+=button('tr-timeinfo',text+icon('next'),'','time-caution');
     }
     if(r.partial)content+='<p class="err-note">'+t('用量字段不完整，缺失值显示为横线。本次不计价，也不据此判断缓存重写。','Usage fields are missing. Dashes mark gaps. This call is excluded from pricing and rewrite detection.')+'</p>';
     if(r.conflict)content+=`<p class="err-note">${t('时长细分与总写入冲突，只使用总量。','TTL counts conflict with total writes. Only the total is used.')}</p>`;
@@ -311,7 +390,7 @@ function inspector(){
      </dl>`;
     content+=section(t('用量','Usage'),`<table class="inspect-diff"><thead><tr><th>Tokens</th><th>${t('主会话','Main')}</th><th>${t('子代理','Agents')}</th></tr></thead><tbody>
       ${['i','r','w','o'].map(k=>`<tr><td>${idName(k)}</td><td>${n(aggs.main[k])}</td><td>${n(aggs.sub[k])}</td></tr>`).join('')}</tbody></table>
-      <dl>${item(t('停顿后写入','Writes after gaps'),n(all.pauses)+t(' 次',''))}
+      <dl>${item(t('疑似重写','Possible rewrites'),n(all.rewrites)+t(' 次',''))}
       ${item(t('API 参考价','List value'),rangeMoney(all),'tnum')}</dl>`);
     content+=section(t('本地会话 ID','Local session ID'),`<div class="logloc"><code id="trace-id">${sessionName}</code>${iButton('copy-trace-id','copy',t('复制会话 ID','Copy session ID'))}</div>`);
     content+=`<div class="scope-link">${button('tr-sim',t('按此会话试算','Model this session')+icon('next'),'','inspect-link')}</div>`;
@@ -379,6 +458,7 @@ function traceAction(cmd,el){
   if(page!=='trace'||!tr)return;
   if(studioAction(cmd))return;
   if(cmd==='note')return traceNote();
+  if(cmd==='timeinfo')return clockDetail();
   if(cmd==='inspect')return visibleInspector(floatingInspect()?!$('#bench').classList.contains('slide-on'):!showInspector);
   if(cmd==='hide'){visibleInspector(false);$('[data-action=tr-inspect]').focus({preventScroll:true});return;}
   if(cmd==='sim'){
@@ -396,7 +476,7 @@ function traceAction(cmd,el){
   }
   const [verb,key]=cmd.split('-');
   if(verb==='tab'){
-    tr.inspect=key;inspector();return;
+    tr.inspect=key;drawTimeline();inspector();return;
   }
   if(verb==='sort'){
     tr.asc=key===tr.sort?!tr.asc:['t','aid','model'].includes(key);
@@ -430,7 +510,10 @@ function traceAction(cmd,el){
 
 
 let cacheSession='', suppressClick=false;
-const cacheRows=()=>cacheSession?data.rows.filter(v=>v.sid===cacheSession):c.b;
+const cacheScope=()=>cacheSession?data.rows.filter(v=>v.sid===cacheSession):c.b;
+const actorKind=r=>agentMap.get(r.aid)?.kind||'';
+let cacheSelection=[];
+const cacheRows=()=>cacheSelection;
 const hidePreview=()=>{const h=$('#call-preview');if(h)h.hidden=true;};
 function previewPoint(point){
   if(!tr||drag||floatingInspect())return;
@@ -439,7 +522,7 @@ function previewPoint(point){
   const a=point.getBoundingClientRect(),pane=$('.instrument').getBoundingClientRect();
   tip.innerHTML=`<b>${rowLabel(r)}　${elapsed(timeAt(i),true)}</b>
     <span>${t('读取','Read')} ${readVal(r,'r')}　${t('写入','Write')} ${readVal(r,'w')}</span>
-    ${r.pause?`<span>${t('间隔','Gap')} ${elapsed(r.pause,true)}</span>`:''}`;
+    ${r.replyGap!=null?`<span>${t('请求间隔','Req. gap')} ${clockDuration(r.interval,r.estimated)}　${t('回复间隔','Reply gap')} ${clockDuration(r.replyGap)}</span>`:''}`;
   tip.hidden=false;
   tip.style.left=clamp(a.right-pane.left+6,6,pane.width-tip.offsetWidth-7)+'px';
   tip.style.top=(a.y-pane.y>tip.offsetHeight+7?a.y-pane.y-tip.offsetHeight-5:a.bottom-pane.y+6)+'px';

@@ -2,36 +2,51 @@
 
 ## Usage
 
-1. [Download Branchlight.html](https://github.com/resplendent-ct/branchlight/releases/latest/download/Branchlight.html) and open it in a browser. Click **EN** in the top right. The sample runs offline.
-2. Click **Import logs** and choose a project under `~/.claude/projects/`, including its `subagents/` folder.
-3. Open **Cache → All → All long gaps**. Click a row to compare the two calls. In the inspector, click the filename to see the recorded `message.usage` fields.
+[Download Branchlight.html](https://github.com/resplendent-ct/branchlight/releases/latest/download/Branchlight.html), open it in a browser and click **EN**. It runs offline. It leaves Claude Code settings alone.
 
-![A subagent’s cache reads and writes before and after a five-minute gap](docs/timeline.png)
+1. Choose **Import logs → 305 s sample**. On call #2, the requests are 16 ms apart. The replies are 305 seconds apart. Click **Timing sources** to see the four timestamps and their line numbers.
+2. Open **Cache → Clock differences**. Click either row to inspect it on the timeline. In the table above, click **2 / 3** to see all three pairs in the five-minute to one-hour range.
+3. For your own logs, choose a project folder under `~/.claude/projects/` with its `subagents/` directory. Choose **Cache → All** to include every version and date. Use **Track group** to compare agents that ran continuously with those that paused.
 
-To get the same counts in a terminal, run `node bin/gaps.cjs examples/issue-120261` from the checkout with Node.js 22+. Replace the example path with your project directory. The command prints totals and leaves the transcripts on your machine.
+![Timeline and inspector with the previous call on the same track](docs/timeline.png)
+
+A `≈` means Branchlight estimated a request start from a user message or tool result. In the sample, **Exclude estimated gaps from model** cuts the candidate total from 48,000 to 24,000 tokens. The five possible rewrites stay in the log.
+
+For the [same counts](examples/clocks/gaps.md) in a terminal, run these from the checkout with Node.js 22 or later. Replace `examples/clocks` with your project path.
+
+```sh
+node bin/gaps.cjs examples/clocks
+node bin/gaps.cjs --logged-only --json examples/clocks
+```
 
 ## Experiment log
 
-[anthropics/claude-code#120261](https://github.com/anthropics/claude-code/issues/120261) raised a question about writes after a pause. Can two assistant timestamps tell us how long a subagent waited **before sending** its next request?
+In [Claude Code #120261](https://github.com/anthropics/claude-code/issues/120261), we asked if a slow reply could look like a pause. In the [first run](examples/issue-120261/cli-305s.txt), two requests arrived 30.1 ms apart. The replies were 305.039 s apart. The [control](examples/issue-120261/cli-short.txt) had a 20 ms reply gap.
 
-On macOS, Claude Code CLI 2.1.346 ran one subagent against a local HTTP stub. The stub recorded when each request arrived. In the second run it held the second response for 305 seconds **after** receiving the request.
+We repeated the test on macOS with Claude Code 2.1.346 and moved the same delay from the HTTP response to the first `Read` hook. Each row covers the first two calls of one subagent.
 
-| Run | Time between requests at the stub | Time between assistant records | Flagged |
-| --- | ---: | ---: | ---: |
-| [Control](examples/issue-120261/cli-short.txt) | 19.4 ms | 20 ms | No |
-| [Delayed response](examples/issue-120261/cli-305s.txt) | 30.1 ms | 305,039 ms | Yes |
+| Where we waited | Arrivals at local server | Request starts in log | Replies in log | Tokens eligible for reuse |
+| --- | ---: | ---: | ---: | ---: |
+| [No delay](examples/clocks/control.txt) | 16.2 ms | 16 ms | 16 ms | 0 |
+| [After request 2 arrived](examples/clocks/slow.txt) | 16.5 ms | 17 ms | 305.018 s | 0 |
+| [Before request 2 was sent](examples/clocks/tool.txt) | 305.0802 s | 305.080 s | 305.080 s | 24,000 |
 
-The five-minute gap included response time. The CLI wrote the timestamps. Both runs used the same scripted counters, so the test can’t establish a real cache miss or a change in billing.
+The stub reported a 24,000-token write and zero reads on call #2 in all three runs. All three met the token rule. Only the tool delay put the request starts at least five minutes and less than an hour apart. The CLI recorded those starts in `api-request` entries linked by `requestRef`.
+
+A [second control](examples/clocks/repeat-control.txt), [slow reply](examples/clocks/repeat-slow.txt) and [slow tool](examples/clocks/repeat-tool.txt) gave the same classifications. The timestamps came from the CLI and the local server. We scripted the token counts, so these runs tell us nothing about actual cache eviction, billing or subscription limits.
+
+![Two cases where request and reply gaps land on opposite sides of five minutes](docs/gaps.png)
+
+To run the test yourself, install Claude Code, Node.js and Python 3.9+. The last two commands each wait 305 seconds. For an offline check without Claude Code, run `node tests/issue-120261.cjs`.
 
 ```sh
 python3 -IBu tests/cache_loopback.py --loopback
 python3 -IBu tests/cache_loopback.py --loopback --wait
+python3 -IBu tests/cache_loopback.py --loopback --wait --tool
 ```
-
-These commands require the installed CLI and Node.js. For a [seven-row synthetic test](examples/issue-120261/agent-cache-check.jsonl) without Claude, run `node tests/issue-120261.cjs`. [Three of four gaps](examples/issue-120261/gaps.md) from five minutes to under an hour match the heuristic. Two have enough lifetime data to [estimate reuse](docs/gaps.png).
 
 ## Acknowledgments
 
-Thanks to [viktor-milev](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8077188708) for the report and follow-up, [fortitude-omnis](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8062338498) for checking a second workload, and [Marcello00921](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8140560680) for asking how many gaps fell between five minutes and an hour.
+Thanks to [viktor-milev](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8194175121) for the report and recount, [Marcello00921](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8255996387) for comparing all three clocks, [fortitude-omnis](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8062338498) for checking another workload, and [Tribute](https://github.com/anthropics/claude-code/issues/120261#issuecomment-8177096144) for measuring uninterrupted runs.
 
 The timeline draws on [Instruments](https://developer.apple.com/videos/play/wwdc2026/268/), [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve/edit) and [Impeccable](https://github.com/pbakaus/impeccable). Built with help from OpenAI Codex. [Lucide and Feather notices](src/notices.txt).

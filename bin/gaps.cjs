@@ -8,10 +8,11 @@ const R = require('../src/report.js');
 
 function help() {
   return [
-    'Usage: node bin/gaps.cjs [--json] [--zh] <file-or-folder> [more paths ...]',
+    'Usage: node bin/gaps.cjs [--json] [--zh] [--logged-only] <file-or-folder> [more paths ...]',
     'Scans only the paths you supply. Skips symbolic links and hidden children.',
     'Includes all imported subagent calls. Use --json for numeric totals.',
-    'Example: node bin/gaps.cjs examples/issue-120261/agent-cache-check.jsonl'
+    'Use --logged-only to exclude estimated gaps from the reuse model only.',
+    'Example: node bin/gaps.cjs examples/clocks'
   ].join('\n');
 }
 
@@ -41,7 +42,7 @@ async function collectPaths(paths) {
 }
 
 async function main(argv) {
-  let json = false, zh = false, literal = false;
+  let json = false, zh = false, loggedOnly = false, literal = false;
   const paths = [];
   for (const arg of argv) {
     if (literal) paths.push(arg);
@@ -49,6 +50,7 @@ async function main(argv) {
     else if (arg === '--help' || arg === '-h') return console.log(help());
     else if (arg === '--json') json = true;
     else if (arg === '--zh') zh = true;
+    else if (arg === '--logged-only') loggedOnly = true;
     else if (arg.startsWith('-')) throw new Error('Invalid option. Use --help.');
     else paths.push(arg);
   }
@@ -56,36 +58,46 @@ async function main(argv) {
   const files = await collectPaths(paths);
   if (!files.length) throw new Error('No regular JSONL files found.');
   const {rows, stats} = await E.parseFiles(files);
-  if (stats.fixtures && stats.fixtures !== stats.files) {
+  if (stats.mixedFixtures || stats.fixtures && stats.fixtures !== stats.files) {
     throw new Error('Keep synthetic fixtures separate from unmarked logs.');
   }
   if (!rows.length) throw new Error('No usable assistant usage records.');
   const sub = E.aggregate(rows).sub;
-  const gaps = E.pauseStats(rows), model = E.scenario(rows);
+  const clocks = E.clockStats(rows,loggedOnly), gaps = E.pauseStats(rows,loggedOnly), model = E.scenario(rows,75,loggedOnly);
   const counts = {
+    schema: 'branchlight/gaps-2',
     synthetic: stats.fixtures > 0,
+    loggedOnly,
     subagentCalls: sub.calls,
     gaps5mOrLonger: gaps.gaps,
     gaps5mToUnder1h: gaps.underHour,
     gaps1hOrLonger: gaps.gaps - gaps.underHour,
-    possibleRewrites: gaps.flagged,
+    possibleRewrites: clocks.rewrites,
+    possibleRewritesInWindow: gaps.flagged,
+    clocks,
     eligibleEvents: gaps.eligible,
     candidateWriteTokens: model.eligible,
     priced5mWriteTokens: model.w,
+    modeledListPriceUSD: E.reuseBounds(model),
+    trackGroups: E.trackSummary(rows,loggedOnly),
     unknownLifetimeOrRateWriteTokens: model.missing,
     coverage: {
       files: stats.files, malformed: stats.bad, oversize: stats.oversize,
-      missingUsage: stats.noUsage, invalidTime: stats.invalidTime, partial: stats.partial,
+      missingUsage: stats.noUsage, invalidTime: stats.invalidTime, ambiguousStarts: stats.ambiguousStarts, partial: stats.partial,
       inconsistent: stats.inconsistent, unkeyed: stats.unkeyed, duplicateRecords: stats.duplicates,
       missingChildLogs: stats.mainWithUnlinked, childOnlySessions: stats.sideOnly
     }
   };
   if (json) console.log(JSON.stringify(counts, null, 2));
-  else process.stdout.write(R.gapNote(rows, counts.synthetic, zh ? 'zh' : 'en', true));
+  else process.stdout.write(R.gapNote(rows, counts.synthetic, zh ? 'zh' : 'en', true, false, loggedOnly));
   if (!sub.calls) console.error(zh ? '没有观察到子代理调用，请确认已导入子代理目录。' :
     'No subagent calls observed. Check whether subagent logs were included.');
+  if (!json && clocks.missing) {
+    console.error(zh ? '部分请求时间缺失，已从候选中排除。' :
+      'Missing request starts. Those pairs cannot qualify for the model.');
+  }
   if (!json && (stats.bad || stats.oversize || stats.noUsage || stats.invalidTime ||
-    stats.partial || stats.inconsistent || stats.unkeyed || stats.mainWithUnlinked)) {
+    stats.ambiguousStarts || stats.partial || stats.inconsistent || stats.unkeyed || stats.mainWithUnlinked)) {
     console.error(zh ? '数据可能不全。用 --json 查看覆盖情况。' :
       'Some data may be incomplete. Use --json for coverage counts.');
   }

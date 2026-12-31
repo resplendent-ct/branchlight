@@ -2,11 +2,12 @@
 (function(scope) {
   'use strict';
   const E=typeof module!=='undefined'&&module.exports?require('./engine.js'):scope.BranchEngine;
-  const schema='branchlight/1';
-  const fields=['i','o','w','r','calls','priced','five','hour','pauses','approx','candidate','usd','upper'];
+  const schema='branchlight/2',legacy='branchlight/1';
+  const oldFields=['i','o','w','r','calls','priced','five','hour','pauses','approx','candidate','usd','upper'];
+  const fields=[...oldFields,'rewrites'];
   const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
   const rounded=r=>Number(r.toFixed(7));
-  const select=v=>Object.fromEntries(fields.map(k=>[k,rounded(v[k])]));
+  const select=v=>Object.fromEntries((Object.hasOwn(v,'rewrites')?fields:oldFields).map(k=>[k,rounded(v[k])]));
   const dayOK=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&E.date(Date.parse(d))===d;
   const versionOK=v=>typeof v==='string'&&/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(v);
   const only=(v,keys)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -99,14 +100,16 @@
     const natural=x=>Number.isSafeInteger(x)&&x>=0;
     const safeModel=m=>typeof m==='string'&&(m==='?'||E.modelKey(m)===m);
     const hasMatch=!!v&&Object.hasOwn(v,'matched');
-    assert(only(v,['schema','demo','comparison','before','after','quality',...(hasMatch?['matched']:[])])&&v.schema===schema&&typeof v.demo==='boolean');
+    assert(only(v,['schema','demo','comparison','before','after','quality',...(hasMatch?['matched']:[])])&&[schema,legacy].includes(v.schema)&&typeof v.demo==='boolean');
     const c=validateComparison(v.comparison);
     assert(only(v.quality,['duplicates','badRows','unkeyed','unpaired','conflicts'])&&Object.values(v.quality).every(natural));
     for(const g of [v.before,v.after]){
       assert(only(g,['main','sub','days','sessions','agents','models'])&&[g.days,g.sessions,g.agents].every(natural));
       assert(Array.isArray(g.models)&&g.models.length<40&&g.models.every(safeModel));
       for(const part of [g.main,g.sub]){
+        const fields=v.schema===legacy?oldFields:[...oldFields,'rewrites'];
         assert(only(part,fields));
+        if(v.schema!==legacy)assert(part.pauses<=part.rewrites&&part.rewrites<=part.calls);
         for(const k of fields)assert(['usd','upper'].includes(k)?Number.isFinite(part[k])&&part[k]>=0&&part[k]<1e12:natural(part[k]));
         assert(part.priced<=part.calls&&part.five+part.hour<=part.w&&part.pauses<=part.calls&&part.approx<=part.w&&part.candidate<=part.approx&&part.candidate<=part.five&&part.usd<=part.upper);
         if(!part.calls)assert(Object.values(part).every(n=>!n));
@@ -128,7 +131,7 @@
     return v;
   }
   function combined(g){
-    return Object.fromEntries(fields.map(k=>[k,g.main[k]+g.sub[k]]));
+    return Object.fromEntries((Object.hasOwn(g.sub,'rewrites')?fields:oldFields).map(k=>[k,g.main[k]+g.sub[k]]));
   }
   function markdown(v,language){
     validate(v);
@@ -161,7 +164,11 @@
       pair(name+' · '+t('每次调用平均写入','writes/call'),g=>g[role].calls?fmt(g[role].w/g[role].calls):'—');
       pair(name+' · '+t('缓存读取','cache reads'),g=>fmt(g[role].r));
     }
-    pair(t('子代理在停顿后出现的大额写入次数','Large subagent writes after pauses'),g=>fmt(g.sub.pauses));
+    if(v.schema===legacy)pair(t('旧版按回复间隔统计的写入','Legacy post-gap writes by reply time'),g=>fmt(g.sub.pauses));
+    else{
+      pair(t('子代理疑似重写（按读写量）','Possible subagent rewrites by token counts'),g=>fmt(g.sub.rewrites));
+      pair(t('其中请求间隔 5 至不足 60 分钟','Of those, request gaps in [5 min, 1 h)'),g=>fmt(g.sub.pauses));
+    }
     pair(t('其中符合 5 分钟条件的候选 token','5-minute candidate tokens'),g=>fmt(g.sub.candidate));
     pair(t('API 参考价（美元）','List-rate USD'),(_,g)=>g.priced?'$'+g.usd.toFixed(4)+(g.upper-g.usd>1e-7?' – $'+g.upper.toFixed(4):''):'—');
     pair(t('可估价调用数 / 总调用数','Priced calls / all calls'),(_,g)=>`${g.priced} / ${g.calls}`);
@@ -195,7 +202,7 @@
       const c=r.comparison;
       if(c.mode==='all'||!r.before.sessions||!r.after.sessions){reject.push([i,'single']);continue;}
       if(c.model==='?'){reject.push([i,'model']);continue;}
-      const spec=JSON.stringify([r.demo,c.mode,c.before,c.after,c.model,c.projectFiltered]);
+      const spec=JSON.stringify([r.schema,r.demo,c.mode,c.before,c.after,c.model,c.projectFiltered]);
       if(!ref)ref=spec;
       if(spec!==ref){reject.push([i,'mismatch']);continue;}
       const key=JSON.stringify([safeGroup(r.before),safeGroup(r.after)]);
@@ -246,6 +253,7 @@ function review(reports,language='zh'){
     `Median change in cache writes per call was ${pct(result.median,true)} (${result.known} reports). With project, model, speed and role matched locally it was ${pct(result.adjustedMedian,true)} (${result.matchedN} reports).`);
   const coverage=t(`取每份报告两组覆盖率的较低值，有匹配报告的中位数为 ${pct(medOverlap)}。`,
     `Median coverage among reports with matches was ${pct(medOverlap)}, using the less-covered side of each pair.`);
+  if(sample.schema===legacy)flags.push(t('旧版汇总按回复间隔筛选候选。','Legacy reports use reply gaps to select candidates.'));
   if(total<2)flags.push(t('只有一份有效汇总，暂不能判断团队共性。','Only one valid report. Team-wide patterns are unknown.'));
   if(hasBad)flags.push(t(`${hasBad} 份汇总有缺配或数据质量提示，先检查源日志。`,`${hasBad} reports require a local data-quality check.`));
   if(!result.known)flags.push(t('基准组写入为零，无法计算增幅。','Zero baseline writes prevent a relative comparison.'));
@@ -270,7 +278,7 @@ function review(reports,language='zh'){
   const label=t(`纳入 ${total} 份，排除 ${result.reject.length} 份。`,`Included ${total} reports. Excluded ${result.reject.length}.`);
   const warning=t('每份汇总权重相同，零基准不计入变化率。无法核验项目或设备身份，也无法确认版本因果关系、配额扣减或实际费用。','Each report has equal weight. Zero baselines are excluded from ratios. Project and device identities, causes, charges and quota consumption are unverified.');
   const formatTitle=t('覆盖与限制','Coverage and limits');
-  const reason={format:t('格式','Format'),single:t('缺少一组','One-sided'),model:t('未知模型','Model'),mismatch:t('比较条件或样本类型','Scope/sample'),duplicate:t('重复汇总','Duplicate')};
+  const reason={format:t('格式','Format'),single:t('缺少一组','One-sided'),model:t('未知模型','Model'),mismatch:t('比较条件、版本或样本类型','Scope, format or sample'),duplicate:t('重复汇总','Duplicate')};
   const omitted=result.reject.map(([i,k])=>'#'+(i+1)+' '+reason[k]).join(', ');
   const md=['# Branchlight · '+title,'',scope,'',label+' '+mean,'',
      '| '+cols.join(' | ')+' |','|---|---:|---:|---:|---:|---:|---|',...rows.map(x=>'| '+Object.values(x).join(' | ')+' |'),
@@ -285,7 +293,7 @@ function review(reports,language='zh'){
 
 // The copyable note for an individual event or time selection is rebuilt from numbers.
 // Never use text from the DOM, a path, a project label or any identifier supplied in a log.
-function excerpt(rows,focus,begin,end,origin,isDemo,language='zh'){
+function excerpt(rows,focus,begin,end,origin,isDemo,language='zh',loggedOnly=false){
   if(!Array.isArray(rows)||!rows.length)return '';
   const zh=language==='zh',t=(cn,en)=>zh?cn:en;
   const num=x=>Number.isFinite(x)&&x>=0?x.toLocaleString('en-US',{maximumFractionDigits:0}):'—';
@@ -302,22 +310,28 @@ function excerpt(rows,focus,begin,end,origin,isDemo,language='zh'){
   if(focus){
     const selected=rows.at(-1),before=rows.length>1?rows.at(-2):null;
     out.push((selected.aid?t('子代理','Subagent'):t('主会话','Main thread'))+' · '+t('会话开始后 ','Elapsed ')+at(selected.t-origin));
-    if(before)out.push(t('同轨间隔 ','Time since previous call on track ')+at(selected.t-before.t));
+    if(before)out.push(
+      '',t('| 同轨间隔 | 时长 |','| Track interval | Duration |'),'|---|---:|',
+      '| '+t('请求 → 请求','Request → request')+' | '+at(selected.interval)+(selected.estimated?t('（估算）',' (estimated)'):'')+' |',
+      '| '+t('回复 → 请求','Reply → request')+' | '+at(selected.idleGap)+(selected.idleGap!=null&&selected.clock!=='api'?t('（估算）',' (estimated)'):'')+' |',
+      '| '+t('回复 → 回复','Reply → reply')+' | '+at(selected.replyGap)+' |');
+    if(before&&selected.interval==null)out.push('',t('缺少可用的请求间隔，不计入复用试算。','Request gap unavailable. Excluded from reuse modeling.'));
     out.push('',t('| 记录 | 模型 | 输入 | 读取 | 写入 | 输出 | 写入时长 |','| Event | Model | Input | Read | Write | Output | TTL |'),
       '|---|---|---:|---:|---:|---:|---|');
     for(const r of rows.slice(-2)){
       out.push('| '+[r===selected?t('本次','Selected'):t('上次','Previous'),displayModel(r),
         val(r,'i'),val(r,'r'),val(r,'w'),val(r,'o'),ttl(r)].join(' | ')+' |');
     }
-    if(selected.pause)out.push('',t('此调用符合停顿后大额写入的判定。','This call meets the post-gap write criteria.')+
-      (selected.candidate&&selected.aid?t(`候选量为 ${num(selected.candidate)} tokens。`,` Candidate volume is ${num(selected.candidate)} tokens.`):''));
+    if(selected.rewrite)out.push('',t('读写量符合疑似重写条件。','Read and write counts suggest a possible rewrite.')+
+      (selected.candidate&&!E.candidateTokens(selected,loggedOnly)?t('已排除估算时间。',' Estimated timing excluded from the model.'):
+       selected.candidate&&selected.aid?t(`候选量为 ${num(selected.candidate)} tokens。`,` Candidate volume is ${num(selected.candidate)} tokens.`):''));
   }else{
     const g=E.aggregate(rows);
     out.push(t('相对时间 ','Elapsed ')+at(begin)+' – '+at(end)+' · '+num(g.total.calls)+t(' 次调用',' calls'),
-      '',t('| 范围 | 调用 | 输入 | 读取 | 写入 | 输出 | 停顿后写入次数 |','| Scope | Calls | Input | Read | Write | Output | Writes after gaps |'),
+      '',t('| 范围 | 调用 | 输入 | 读取 | 写入 | 输出 | 疑似重写 |','| Scope | Calls | Input | Read | Write | Output | Possible rewrites |'),
       '|---|---:|---:|---:|---:|---:|---:|');
     for(const [role,v] of [[t('主会话','Main'),g.main],[t('子代理','Subagents'),g.sub]]){
-      out.push('| '+[role,...[v.calls,v.i,v.r,v.w,v.o,v.pauses].map(num)].join(' | ')+' |');
+      out.push('| '+[role,...[v.calls,v.i,v.r,v.w,v.o,v.rewrites].map(num)].join(' | ')+' |');
     }
     out.push('',t('按范围内所有轨道汇总。间隔根据前一次同轨调用计算，它可能在选区外。','Totals include all tracks in the interval. A preceding call can be outside the selection.'));
   }
@@ -329,38 +343,82 @@ function excerpt(rows,focus,begin,end,origin,isDemo,language='zh'){
 
 
 // Export aggregate facts only. Do not pass through labels, raw IDs, model strings or dates.
-function gapNote(rows,synthetic=false,lang='en',all=false){
+
+function trackName(key,lang='en'){
+  const names={short:['连续运行','All gaps under 5 min'],window:['有 5 至不足 60 分钟间隔','Any 5 to < 60 min'],
+    long:['其余有 ≥ 1 小时间隔','Other gaps ≥ 1 h'],unknown:['证据不足','Insufficient timing']};
+  return names[key][lang==='zh'?0:1];
+}
+function gapNote(rows,synthetic=false,lang='en',all=false,filtered=false,loggedOnly=false,track=''){
   const t=(zh,en)=>lang==='zh'?zh:en;
   const total=E.aggregate(rows).sub;
-  const s=E.pauseStats(rows),q=E.scenario(rows);
+  const s=E.clockStats(rows,loggedOnly),q=E.scenario(rows,75,loggedOnly);
+  const segments=E.trackSummary(rows,loggedOnly);
+  const bounds=E.reuseBounds(q),usd=v=>v==null?'—':'$'+v.toLocaleString('en-US',{minimumFractionDigits:6,maximumFractionDigits:8,useGrouping:false});
   const ratio=(a,b)=>b?`${fmt(a)} / ${fmt(b)} (${(a/b*100).toFixed(1)}%)`:`${fmt(a)} / 0 (—)`;
   const out=[
     t('# Branchlight · 子代理缓存间隔','# Branchlight · Subagent cache gaps')+
       (synthetic?t('（合成示例）',' (synthetic sample)'):''),
     '',
     t(all?'范围为导入的全部调用。':'范围为选定的会话或观察组。',all?'Scope includes all imported calls.':'Scope covers the selected session or target group.')+' '+
+      (filtered?t('已按一种代理类型筛选。','One agent type selected. '):'')+
+      (track?trackName(track,lang)+t('组。',' group. '):'')+
       t('共 '+fmt(total.calls)+' 次子代理调用。',fmt(total.calls)+(total.calls===1?' subagent call.':' subagent calls.')),
     '',
-    t('| 相邻记录 | 数量 |','| Consecutive records | Count |'),
+    t(`相邻调用 ${fmt(s.pairs)} 对。按用量发现 ${fmt(s.rewrites)} 次疑似重写，其中 ${fmt(s.request.shortRewrites)} 次请求间隔不足 5 分钟，${fmt(s.request.longRewrites)} 次至少 1 小时，${fmt(s.untimedRewrites)} 次缺少请求间隔。`,
+      `${fmt(s.pairs)} adjacent pairs. Token counts suggest ${fmt(s.rewrites)} possible rewrites. By request gap, ${fmt(s.request.shortRewrites)} fell below 5 min, ${fmt(s.request.longRewrites)} at or above 1 h and ${fmt(s.untimedRewrites)} had unknown timing.`),
+    '',
+    t('| 计时方式 | 可计算 | ≥ 5 分钟 | ≥ 1 小时 | 疑似重写 / 5 至不足 60 分钟 |','| Clock | Known | ≥ 5 min | ≥ 1 h | Possible rewrites / gaps in [5 min, 1 h) |'),
+    '|---|---:|---:|---:|---:|',
+    ...[[t('请求 → 请求','Request → request'),s.request],[t('回复 → 请求','Reply → request'),s.idle],[t('回复 → 回复','Reply → reply'),s.reply]]
+      .map(([name,k])=>`| ${name} | ${fmt(k.known)} | ${fmt(k.window+k.long)} | ${fmt(k.long)} | ${ratio(k.rewrites,k.window)} |`),
+    '',
+    t(`请求间隔中，${fmt(s.recorded)} 对来自两条匹配的 api-request 记录，${fmt(s.estimated)} 对使用输入或工具返回时间估算。另有 ${fmt(s.missing)} 对无法计算。请求与回复间隔落在不同区间的有 ${fmt(s.disagree)} 对。`,
+      `Request gaps from two linked api-request entries · ${fmt(s.recorded)}. Estimated from user or tool-result records · ${fmt(s.estimated)}. Unknown · ${fmt(s.missing)}. Pairs where request and reply gaps fall in different buckets · ${fmt(s.disagree)}.`),
+    '',
+    ...(loggedOnly?[t('仅将两次请求均有匹配记录的写入纳入试算。估算间隔仍计入上表。','Only pairs with two linked request records qualify for reuse. The table above still includes estimated gaps.'),'']:[]),
+    t('| 按请求间隔试算 | 数量 |','| Reuse model by request gap | Count |'),
     '|---|---:|',
     ...[
-      [t('间隔至少 5 分钟','Gaps of at least 5 min'),fmt(s.gaps)],
-      [t('其中至少 1 小时','Of those, at least 1 h'),fmt(s.gaps-s.underHour)],
-      [t('疑似重写 / 5 至 60 分钟（不含 60）的间隔','Possible rewrites / gaps in [5 min, 1 h)'),ratio(s.flagged,s.underHour)],
-      [t('可纳入复用试算的次数','Events eligible for the reuse model'),fmt(s.eligible)],
+      [t('可纳入复用试算的次数','Eligible events'),fmt(s.eligible)],
       [t('候选 token / 已计价的 5 分钟写入 token','Candidate tokens / priced 5-minute write tokens'),ratio(q.eligible,q.w)],
       [t('时长或单价不明的写入 token','Write tokens without a known lifetime or rate'),fmt(q.missing)]
     ].map(([a,b])=>`| ${a} | ${b} |`),
     '',
-    t('间隔来自同一会话同一子代理的相邻日志，按后一次调用归组。响应耗时可能包含在内。候选量取上一次缓存量和本次符合条件的 5 分钟写入量的较小值。','Gaps use consecutive assistant timestamps for the same subagent in a session, grouped by the later call. Response time can contribute to a gap. Candidate tokens are capped at the previous cached volume.'),
+    ...(bounds?[
+      t('| 子代理 5 分钟写入的标价试算 | 美元 |','| List-price model for 5-minute subagent writes | USD |'),
+      '|---|---:|',
+      `| ${t('当前 5 分钟写入','Current 5 min writes')} | ${usd(bounds.now5m)} |`,
+      `| ${t('改为 1 小时，完全不复用','1 h, no reuse')} | ${usd(bounds.oneHourNoReuse)} |`,
+      `| ${t('改为 1 小时，候选全部复用','1 h, all candidates reused')} | ${usd(bounds.oneHourFullReuse)} |`,
+      '',
+      ...(bounds.breakEvenFraction==null?[t('没有符合条件的候选，无法估算复用效果。','No eligible candidates to model reuse.')]:
+        [bounds.breakEvenFraction>1?t('即使候选全部复用，1 小时方案的估值仍较高。','Even full reuse of these candidates costs more at 1 h.'):
+          t(`按标价持平需复用 ${(100*bounds.breakEvenFraction).toFixed(1)}% 的候选量。`,`Break-even at ${(100*bounds.breakEvenFraction).toFixed(1)}% reuse of candidate tokens.`)]),
+      ''
+    ]:[]),
+    ...(segments.length>1?[
+      t('| 轨道分组 | 轨道数 | 5 分钟写入 | 候选量 | 现价 | 1 小时无复用 | 1 小时候选全复用 |','| Track group | Tracks | 5 min writes | Candidates | Current | 1 h, no reuse | 1 h, all candidates reused |'),
+      '|---|---:|---:|---:|---:|---:|---:|',
+      ...segments.map(item=>{
+        const b=item.modeledListPriceUSD;
+        return '| '+[trackName(item.key,lang),fmt(item.tracks),fmt(item.priced5mWriteTokens),fmt(item.candidateWriteTokens),
+          usd(b?.now5m),usd(b?.oneHourNoReuse),usd(b?.oneHourFullReuse)].join(' | ')+' |';
+      }),
+      '',
+      t('每条轨道只计一次。先取有 5 至不足 60 分钟间隔的轨道，再取有更长间隔的轨道。连续运行要求所有间隔已知且都不足 5 分钟。分组含估算间隔，标价仅覆盖可计价的写入。','Each track counts once. A gap from 5 to under 60 min takes priority over longer gaps. Continuous tracks have known gaps all under 5 min. Grouping includes estimated gaps. Prices cover priced writes only.'),
+      ''
+    ]:[]),
+    t('按后一次调用归组。只用请求间隔筛选试算候选，候选量不超过上次缓存量。请求间隔可能包含上一次响应耗时，缺少时间时不以回复间隔代替。','The later call determines the group. Only request gaps qualify for the model, with candidate tokens capped at the previous cached volume. A request gap may include the previous response time. Missing starts stay unknown.'),
     '',
-    t('计数只能提示可能重写。它们无法确认前缀相同、缓存失效、配额扣减或实际费用。','These counts are a heuristic. They do not establish prefix identity, eviction, quota use or actual charges.')
+    t('读写量只能提示可能重写，无法确认前缀相同、缓存失效、配额扣减或实际费用。','Token counts alone cannot establish prefix identity, eviction, quota use or actual charges.')
   ];
+  if(rows.some(r=>r.aid&&r.ambiguousStart))out.push('',t('有冲突的请求记录已标为时间未知。','Conflicting request records were treated as unknown timing.'));
   if(rows.some(r=>r.aid&&(r.partial||r.conflict)))out.push('',t('存在字段不全或冲突的记录，汇总仅包含已知用量。','Some records are incomplete or inconsistent. Totals include known volumes only.'));
   return out.join('\n')+'\n';
 }
 
-  const api={gapNote,excerpt,pack,validate,markdown,combined,team,plan,usePlan,matched,review};
+  const api={trackName,gapNote,excerpt,pack,validate,markdown,combined,team,plan,usePlan,matched,review};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(scope)scope.BranchReport=api;
 })(typeof self==='object'?self:globalThis);

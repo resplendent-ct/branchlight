@@ -71,7 +71,7 @@ const miniStat=(label,value)=>`<div><div class="label">${label}</div><div class=
 const nameOf=(s)=>esc(E.displayModel(s));
 const paired=()=>s.mode!=='all';
 function onData(){
-  initConsole();cacheStart=guardPage=0;cacheMode='suspect';flagView='hits';
+  initConsole();loggedOnly=false;cacheReturn=null;cacheSelection=[];cacheKind=cacheTrack='';cacheStart=guardPage=0;cacheMode='suspect';flagView='hits';
   tr=null;traceIndex=null;cacheSession='';drag=null;
   sessionMap=new Map(data.meta.sessions.map(x=>[x.id,x.local]));
   projectMap=new Map(data.meta.projects.map(x=>[x.id,x.local]));
@@ -272,12 +272,12 @@ function insight(){
     const ds=amount(Math.abs(count))+(metric==='usd'?'':metric==='calls'?t(' 次',' calls'):' tokens');
     message=count?t(`${role}较基准组${count>0?'增加':'减少'} <b>${ds}</b>`,`${role} · <b>${ds}</b> ${count>0?'more':'less'} than baseline`):t('两组没有变化','No change from baseline');
   }else message=t(`${n(B.agents)} 个子代理，共 ${n(B.sub.calls)} 次调用`,`${n(B.agents)} subagents, ${n(B.sub.calls)} calls`);
-  const linkTo=metric==='w'&&B.sub.pauses?'nav-cache':B.sub.calls?'sub-list':'nav-sessions';
+  const linkTo=metric==='w'&&B.sub.rewrites?'nav-cache':B.sub.calls?'sub-list':'nav-sessions';
   const subject=metric==='calls'?t('子代理调用占比','Subagent share'):t(`子代理占${idName(metric)}`,'Subagent share');
   return `<div class="finding">
     <span class="finding-ratio">${icon('branch')}${subject} <strong class="hero-num">${pct(p)}</strong></span>
     <span class="finding-detail">${message}</span>
-    ${link(linkTo,linkTo==='nav-cache'?t(`${n(B.sub.pauses)} 次停顿后写入`,`${n(B.sub.pauses)} post-pause writes`):linkTo==='sub-list'?t('查看代理会话','Agent sessions'):t('会话','Sessions'),'next')}
+    ${link(linkTo,linkTo==='nav-cache'?t(`${n(B.sub.rewrites)} 次疑似重写`,`${n(B.sub.rewrites)} possible rewrites`):linkTo==='sub-list'?t('查看代理会话','Agent sessions'):t('会话','Sessions'),'next')}
   </div>`;
 }
 function homeTable(){
@@ -355,7 +355,7 @@ function pinBar(i){
 }
 
 function sessionsPane(){
-  const chips=[['all',t('全部','All')],['sub',t('含子代理','With agents')],['pause',t('停顿后写入','After pauses')],['tools',t('代理请求','Delegation')]];
+  const chips=[['all',t('全部','All')],['sub',t('含子代理','With agents')],['pause',t('疑似重写','Possible rewrites')],['tools',t('代理请求','Delegation')]];
   return `<section class="panel"><div class="spread section-head"><div class="flex wrap">
     ${paired()?segment('group',[['A','A '+t('基准','Baseline')],['B','B '+t('观察','Target')]],group):''}
     ${choose('metric',t('排序指标','Metric'),['w','r','o','i','usd','calls'].map(k=>[k,idName(k)]),metric,icon('filter'))}</div>
@@ -366,7 +366,7 @@ function sessionsPane(){
 function sessionsBody(){
   const term=query.trim().toLowerCase(),k=sortedBy||metric;
   const list=sessionRows(group).filter(r=>(
-    (sessionFilter==='all'||sessionFilter==='sub'&&r.agents||sessionFilter==='pause'&&r.pauses||sessionFilter==='tools'&&r.launches.length)&&(!term||[r.sid,r.local,r.project,...r.models].join(' ').toLowerCase().includes(term))));
+    (sessionFilter==='all'||sessionFilter==='sub'&&r.agents||sessionFilter==='pause'&&r.rewrites||sessionFilter==='tools'&&r.launches.length)&&(!term||[r.sid,r.local,r.project,...r.models].join(' ').toLowerCase().includes(term))));
   list.sort((a,b)=> (typeof a[k]==='number'?a[k]-b[k]:String(a[k]).localeCompare(String(b[k])))*(descending?-1:1));
   const per=12;index=Math.min(index,Math.max(0,Math.ceil(list.length/per)-1));
   return list.length?sessionTable(list.slice(index*per,index*per+per),false)+pager(list.length,per,index,'list-'):noRows();
@@ -498,7 +498,7 @@ function teamPane(){
 }
 function teamResult(){
   const result=R.team(teamFiles),packet=R.review(teamFiles,lang);
-  const why={single:t('两组都需有记录','Both groups required'),mismatch:t('对比条件或样本类型不同','Different cohort or sample type'),format:t('文件不符合格式','Unsupported file'),model:t('模型不明确','Unrecognized model'),duplicate:t('汇总值相同','Duplicate totals')};
+  const why={single:t('两组都需有记录','Both groups required'),mismatch:t('对比条件、汇总版本或样本类型不同','Different cohort, report version or sample'),format:t('文件不符合格式','Unsupported file'),model:t('模型不明确','Unrecognized model'),duplicate:t('汇总值相同','Duplicate totals')};
   const reject=result.reject.length?`<div class="reject note">${t('未纳入','Excluded')}　${result.reject.map(([i,k])=>`#${i+1} ${why[k]}`).join(' / ')}</div>`:'';
   if(!packet)return `<p class="none-trace">${t('没有可以比较的成对样本。请检查文件格式和比较条件。','No comparable pairs. Check file formats and group settings.')}</p>${reject}`;
   return `<section class="team-results">
@@ -588,7 +588,7 @@ function openSession(sid,aid=''){
   const row=([k,v])=>`<div class="spread"><span class="note">${k}</span><strong>${v}</strong></div>`;
   const per=15;
   const sl=subset.slice(actorPage*per,actorPage*per+per);
-  const jumpRow=subset.find(r=>r.pause)||subset[0];
+  const jumpRow=subset.find(r=>r.rewrite)||subset[0];
   const opts=threads.map(u=>[u.id||'main',u.id?`${u.id} · ${typeOf(u.id)||t('子代理','Subagent')} · ${short(u.tot.w)}`:t('主会话','Main')+' · '+short(u.tot.w)]);
   const groupKey=actor&&actor!=='main'?agentMap.get(actor):null;
   const selectAgent=choose('actor',t('按代理筛选','Filter by agent'),[['',t('全部调用','All calls')],...opts],actor,icon('branch'));
@@ -604,11 +604,11 @@ function openSession(sid,aid=''){
       ${miniStat(idName('calls'),n(a.total.calls))}${miniStat(idName('w'),short(a.total.w))}${miniStat(idName('r'),short(a.total.r))}
       ${miniStat(idName('i'),short(a.total.i))}${miniStat(idName('o'),short(a.total.o))}${miniStat(idName('usd'),rangeMoney(a.total))}</div>
     ${actor===''&&list.length?`<div class="panel"><div class="section-head spread"><h3>${t('按缓存写入排列的子代理','Top subagents by cache writes')}</h3><span class="note">${Math.min(list.length,6)} / ${list.length}</span></div>
-    <div class="scrolltable"><table class="table-numbers"><thead><tr><th>${t('子代理','Agent')}</th><th>${idName('calls')}</th><th>${idName('w')}</th><th>${idName('r')}</th><th>${t('停顿后大额写入','After pauses')}</th></tr></thead>
-    <tbody>${list.slice(0,6).map(u=>`<tr><td>${button('agent-'+u.id,u.id+' '+esc(typeOf(u.id)),'','link')}</td><td>${u.tot.calls}</td><td>${n(u.tot.w)}</td><td>${n(u.tot.r)}</td><td>${u.tot.pauses}</td></tr>`).join('')}</tbody></table></div></div>`:''}
+    <div class="scrolltable"><table class="table-numbers"><thead><tr><th>${t('子代理','Agent')}</th><th>${idName('calls')}</th><th>${idName('w')}</th><th>${idName('r')}</th><th>${t('疑似重写','Possible rewrites')}</th></tr></thead>
+    <tbody>${list.slice(0,6).map(u=>`<tr><td>${button('agent-'+u.id,u.id+' '+esc(typeOf(u.id)),'','link')}</td><td>${u.tot.calls}</td><td>${n(u.tot.w)}</td><td>${n(u.tot.r)}</td><td>${u.tot.rewrites}</td></tr>`).join('')}</tbody></table></div></div>`:''}
     <div class="panel"><div class="section-head spread"><h3>${t('逐次请求','Model calls')}</h3><span class="note">UTC · tokens</span></div>
     <div class="scrolltable"><table class="table-numbers"><thead><tr><th>${t('时间 / 来源','Time / source')}</th><th>${t('模型','Model')}</th><th>${t('输入','Input')}</th><th>${t('读取','Read')}</th><th>${t('写入','Write')}</th><th>${t('输出','Out')}</th><th>TTL</th></tr></thead>
-    <tbody>${sl.map(r=>`<tr><td class="nowrap"><div>${button('look-'+data.rows.indexOf(r),dt(r.day)+' '+time(r.t),'','link')}</div><span class="muted">${r.aid||t('主会话','Main')}</span></td><td class="nowrap">${nameOf(r.model)}</td><td>${n(r.i)}</td><td>${n(r.r)}</td><td>${n(r.w)}${r.pause?`<br>${tag(t('停顿 ','Gap ')+duration(r.pause),'risk mini')}`:''}</td><td>${n(r.o)}</td><td>${r.five&&r.hour?t('混合','Mix'):r.five?'5m':r.hour?'1h':'—'}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${sl.map(r=>`<tr><td class="nowrap"><div>${button('look-'+data.rows.indexOf(r),dt(r.day)+' '+time(r.t),'','link')}</div><span class="muted">${r.aid||t('主会话','Main')}</span></td><td class="nowrap">${nameOf(r.model)}</td><td>${n(r.i)}</td><td>${n(r.r)}</td><td>${n(r.w)}${r.rewrite?`<br>${tag(t('疑似重写','Possible rewrite'),'risk mini')}`:''}</td><td>${n(r.o)}</td><td>${r.five&&r.hour?t('混合','Mix'):r.five?'5m':r.hour?'1h':'—'}</td></tr>`).join('')}</tbody></table></div>
     ${pager(subset.length,per,actorPage,'actor-')}</div>
     <details><summary>${t('单价覆盖与写入时长','Price coverage and write life')}</summary><div class="col">
     ${[[t('5 分钟写入','5-minute writes'),n(a.total.five)],[t('1 小时写入','1-hour writes'),n(a.total.hour)],[t('时长不明','Unknown TTL'),n(a.total.w-a.total.hour-a.total.five)],[t('已估价请求数','Priced requests'),n(a.total.priced)]].map(row).join('')}</div></details>
@@ -655,8 +655,11 @@ function showHits(){
 
 
 function qualityModal(){
-  const st=data.stats;
+  const st=data.stats,clocks=E.clockStats(data.rows);
   const defs=[
+    [t('子代理相邻调用','Adjacent subagent pairs'),n(clocks.pairs)],[t('两端均有请求记录','Both starts logged'),n(clocks.recorded)],
+    [t('请求间隔含估算','Estimated request gaps'),n(clocks.estimated)],[t('请求间隔未知','Unknown request gaps'),n(clocks.missing)],
+    [t('请求时间记录冲突','Conflicting request records'),n(st.ambiguousStarts)],
     [t('有效 / 选中 JSONL','Usable / selected JSONL'),`${st.readFiles} / ${st.files}`],[t('非空行数','Non-empty lines'),n(st.lines)],
     [t('去重后模型调用','Distinct model calls'),n(data.rows.length)],[t('合并的重复记录','Merged rows'),n(st.duplicates)],
     [t('无效 JSON 或行','Malformed JSON or row'),n(st.bad)],[t('超过行大小限制','Oversize lines'),n(st.oversize)],
@@ -670,7 +673,7 @@ function qualityModal(){
   show('quality',t('导入检查','Import checks'),`
     ${demo?`<div class="warnbox">${t('当前是按真实日志结构生成的模拟案例。数字和项目均为示例，与真实用户的用量无关。','The current fixture is synthetic. Numbers and projects are examples, unrelated to real user usage.')}</div>`:''}
     <div class="panel pad kv-grid two">${defs.map(([k,v])=>miniStat(k,v)).join('')}</div>
-    <p class="note">${t('只统计 assistant 用量。字段不全时仅累加已知量，缺失部分可能使均值偏低，这些调用不计价、不判定停顿重写。部分异常计数可重叠。没有子代理日志也可能是未实际启动、被拒绝或被清理。仅导入主文件可能低估用量。','Only assistant usage counts. Incomplete calls contribute known values only and may lower averages. They are excluded from pricing and pause detection. Some warnings overlap. Missing child logs can also mean denied or pruned requests. Main files alone may undercount usage.')}</p>
+    <p class="note">${t('只统计 assistant 用量。字段不全时仅累加已知量，缺失部分可能使均值偏低，这些调用不计价、不判定疑似重写。部分异常计数可重叠。没有子代理日志也可能是未实际启动、被拒绝或被清理。仅导入主文件可能低估用量。','Only assistant usage counts. Incomplete calls contribute known values only and may lower averages. They are excluded from pricing and pause detection. Some warnings overlap. Missing child logs can also mean denied or pruned requests. Main files alone may undercount usage.')}</p>
     ${link('method',t('了解计算方法','Inspect method'))}`,'',
     `${!demo?button('clear',t('清空本地结果','Clear local results'),'x','btn sm danger'):'<span></span>'}${button('import',t('导入日志','Import logs'),'up','btn sm primary')}`);
 }
@@ -693,14 +696,14 @@ function openHelp(mode){
     '时间线打开写入量最高的会话，优先定位五分钟阈值附近的大额写入。上图按调用序号排列，向上为读取或你选择的字段，向下为写入，均为正数。密集时每组显示各字段峰值。下图按实际时间排列，短竖线表示调用时刻，90 秒内的相邻调用归成一段。片段长度只表示首末记录的跨度。',
     'The timeline opens the highest-write session near a large write at the five-minute boundary. The viewer shows call order. Both sides are positive counts, with writes below and the chosen field above. Dense logs show per-channel peaks. The timeline uses elapsed time. Ticks mark calls, with neighbors up to 90 seconds apart joined from first to last timestamp.')+
     part(t('3　回放、标记与选区','3　Review controls'),
-    'J、K、L 倒放、停止、顺放，按每秒条数推进。M 添加或取消标记，标记随重新导入或关闭清空。← → 按时间切换，↑ ↓ 沿表格顺序切换，Shift 加方向键跳转停顿。A 框选，Z 放大选区，H 拖动画面。+ 和 − 缩放，0 复位，Esc 取消选区，Shift + F 展开时间线。点检查器底部的文件行号可展开用量字段，箭头按钮可预览脱敏摘要。',
-    'J, K, L reverse, stop and play by call count. M toggles a flag. Reimport or close to clear flags. Left and right step through time. Up and down follow the table. Shift with arrows skips gaps. A selects, Z zooms to a range, H pans. + and − zoom, 0 fits, Esc clears a range. Shift + F expands the timeline. Open the inspector file location for usage fields or use Share for the redacted note.')+
+    'J、K、L 倒放、停止、顺放，按每秒条数推进。M 添加或取消标记，标记随重新导入或关闭清空。← → 按时间切换，↑ ↓ 沿表格顺序切换，Shift 加方向键跳转疑似重写。A 框选，Z 放大选区，H 拖动画面。+ 和 − 缩放，0 复位，Esc 取消选区，Shift + F 展开时间线。点检查器底部的文件行号可展开用量字段，箭头按钮可预览脱敏摘要。',
+    'J, K, L reverse, stop and play by call count. M toggles a flag. Reimport or close to clear flags. Left and right step through time. Up and down follow the table. Shift with arrows jumps between possible rewrites. A selects, Z zooms to a range, H pans. + and − zoom, 0 fits, Esc clears a range. Shift + F expands the timeline. Open the inspector file location for usage fields or use Share for the redacted note.')+
     part(t('4　确认比较范围','4　Check the cohorts'),
     'A 是基准，B 是观察组。默认选择日志中版本号最高的两版，或把有记录的日期分成两段。可按模型和项目过滤。图表以 UTC 日或小时展示，点击指标行可切换显示。选择会话可定位到代理与具体请求。',
     'A is the baseline, B the target. Defaults use the two highest observed versions or split active dates. Filter by model and project. Charts show UTC days or hours. Choose a metric row to change the chart and open a session to find an agent or call.')+
     part(t('5　核对线索后再设限','5　Confirm a pattern before acting'),
-    '缓存试算中可点“间隔汇总”导出所选范围内的计数。代理限制先回放完整历史，再生成只对一次启动生效的 Python 脚本。首次建议先用仅提示模式。团队复核只接受本工具生成的 JSON 汇总。',
-    'Use Cache to review gaps and save counts. Limits replays the entire history and generates a Python script for a single CLI launch. Start in observe mode when unsure. Team review accepts only Branchlight JSON summaries.');
+    '缓存试算里，点表格中的比值查看相关调用。可排除按输入时间估算的候选。“间隔汇总”会导出当前范围的数字和标价试算。代理限制先回放完整历史，再生成只对一次启动生效的 Python 脚本。首次建议先用仅提示模式。团队复核只接受本工具生成的 JSON 汇总。',
+    'In Cache, click a ratio to inspect the calls. You can exclude estimated gaps from the model. Gap summary saves counts and list-price bounds. Limits replays the entire history and generates a Python script for a single CLI launch. Start in observe mode when unsure. Team review accepts only Branchlight JSON summaries.');
   const method=part(t('计数与范围','Counting and scope'),
     '只读取 JSONL。按 message.id 或请求 ID 合并重复调用，同一流式调用的多个块仅保留较完整的用量快照。若缺标识，依次用 uuid 和行序号，可能重复。工具请求按 tool_use.id 单独计数。子代理由子目录、agentId、agent- 文件名或 isSidechain 识别，旧记录可能误归类。每次调用以最早记录时间归组。',
     'JSONL only. Model calls merge by message.id or request ID using the most complete usage snapshot. Missing IDs fall back to UUID and line number, which may overcount. Tool requests count by tool_use.id separately. Subagents are inferred from directory, agentId, agent- filename or isSidechain. Legacy logs may be misclassified. The earliest fragment sets the group.')+
@@ -711,12 +714,18 @@ function openHelp(mode){
     '按标准全球 API 公开单价逐次计算，单位为美元。未计地区、批量、工具、折扣、长上下文特殊合同或其他加价。用量字段不全、明确标注 fast 的调用和未知型号不估价。时长不明的缓存写入按 5 分钟至 1 小时给区间，趋势取低端。Haiku 5.5 的输入总量超过 100,000 时使用较高一档。这些数值无法还原订阅账单和剩余额度。',
     'Standard global list prices in USD per request. Regional rates, tools, batch, discounts, special contracts and other adjustments are excluded. Unrecognized models, incomplete and flagged fast calls are unpriced. Unknown write lifetimes range from the 5-minute to 1-hour rate. Charts show the lower end. Haiku 5.5 uses the higher tier when total input exceeds 100,000. Estimates do not recover a bill or quota.')+
     `<details class="overhang"><summary>${t('查看每百万 token 单价','View prices per million tokens')}</summary><div class="scrolltable"><table class="table-numbers"><thead><tr><th>Model</th><th>Input</th><th>Output</th><th>5m</th><th>1h</th><th>Read</th></tr></thead><tbody>${[...Object.entries(E.rates),['Haiku 5.5 > 100k',[.5,.05]]].map(([k,[i,r]])=>`<tr><td>${nameOf(k)}</td><td>${i}</td><td>${+(i*5).toFixed(3)}</td><td>${i*1.25}</td><td>${i*2}</td><td>${r}</td></tr>`).join('')}</tbody></table></div></details>`+
-    part(t('间隔的分母','What counts as a long gap'),
-    '全部长间隔统计同一会话、同一子代理相邻日志中相距至少 5 分钟的记录。归属按后一次调用落入的筛选范围。1 小时及以上的间隔、模型变化和读取正常的记录会留在这里。试算仅计算下列条件筛出的部分。',
-    'All long gaps includes intervals of at least five minutes between consecutive calls on a subagent track. The later call determines the filter group. This includes hour-long gaps, model changes and normal cache hits. Further criteria determine which events can be modeled.')+
-    part(t('停顿提示与缓存试算','Gap signals and cache model'),
-    '同一会话和代理中，项目、模型、速度标记相同，用量字段完整且时长明细无冲突的连续两次调用，间隔至少 5 分钟且小于 60 分钟。基准上下文为上次读取和写入之和，至少 8,192 tokens。本次上下文为其 70%–135%，读取不超过其 20%，写入至少为其 60%，排除已知上次仅 1 小时的情况。这是启发式提示，时间戳也包含模型处理耗时。',
-    'Consecutive complete calls with consistent lifetime splits within one session, agent, project, model and speed mode, 5 to under 60 minutes apart. Prior context is reads plus writes, at least 8,192. Current context must be 70–135% of the prior, reads at most 20% and writes at least 60%. Known prior 1-hour-only calls are excluded. This heuristic can include model processing time.')+
+    part(t('读写量与疑似重写','Token rule'),
+    '在同一文件和轨道内比较相邻调用。项目、模型和速度模式相同，用量完整且无冲突。上次缓存读取与写入之和至少 8,192 tokens。本次缓存总量为上次的 70%–135%，读取不超过上次总量的 20%，写入至少为 60%。这条规则不使用时间，不能确认两次请求的前缀相同。',
+    'Compare consecutive calls on the same track in one file, with the same project, model and speed and complete, consistent usage. Prior reads plus writes must reach 8,192 tokens. Current cache volume must be 70–135% of that total, with reads at most 20% and writes at least 60% of the prior total. This rule ignores timing and cannot prove identical prefixes.')+
+    part(t('请求间隔与回复间隔','Request and reply timing'),
+    '用 requestRef 关联同轨 api-request 的时间。没有对应记录时，用该次回复前最后一条用户输入或工具返回估算，标为 ≈。缺失、顺序异常或重叠时留空。按后一次调用归组。时间线按回复绘制，虚线是两条回复之间的间隔。请求间隔包含上次的响应耗时，回复间隔包含本次的响应耗时。两者都不等于空闲时长。',
+    'Link requestRef to the api-request record on the same track. If absent, estimate from the last user input or tool result before that reply (≈). Unavailable or overlapping starts leave an unknown gap. The later call sets the group. The timeline and dashed spans follow replies. Request gaps include the prior response time. Reply gaps include the current one. Neither measures inactivity.')+
+    part(t('轨道分组','Track groups'),
+    '按所选范围内的请求间隔分组。只要有一次 5 至不足 60 分钟的间隔，就把该轨道归入这一组。其余轨道中，有一小时以上间隔的单列。所有间隔已知且都不足五分钟时归为连续运行。没有可比较的调用或仍缺时间时归为证据不足。分组包含估算间隔，开关只影响复用候选。每组保留所选轨道内的全部写入。',
+    'Group tracks by the request gaps in scope. A gap from 5 to under 60 minutes takes priority, followed by any gap of an hour or more. Continuous tracks have at least one gap and all gaps are known and under five minutes. Other tracks have insufficient timing. Estimated gaps count for grouping even when excluded from reuse. All writes in each selected track stay in the model. ')+
+    part(t('复用候选','Reuse candidates'),
+    '只考虑请求间隔至少 5 分钟、不足 1 小时的疑似重写。上次已用 1 小时写入或请求标记为 1 小时的调用都不作为候选。未知起点不会用回复时间补齐。勾选“试算排除估算间隔”后，两次请求均需有匹配的 api-request 记录。切换时长会同时提高其他 5 分钟写入的标价。',
+    'Only possible rewrites with request gaps from 5 to under 60 minutes qualify. Prior one-hour writes and explicit one-hour request flags are excluded. Missing request starts are never replaced with reply times. With estimated gaps excluded, both calls require linked api-request records. Extending lifetime also raises the list rate for the other five-minute writes.')+
     `<p>${t('只试算明确的子代理 5 分钟写入 W。候选量 C 取本次 5 分钟写入和之前缓存量中较小者，并要求上次有 5 分钟写入或对应请求标记、无 1 小时写入。若假设复用率为 p，每个型号按自己的单价求和。当前成本为 W × 5 分钟写入价，模拟成本为 (W − pC) × 1 小时写入价 + pC × 读取价。不模拟额外请求及行为变化。','Only explicit 5-minute subagent writes W are modeled. Candidate C is the smaller of current 5-minute writes and prior cached volume, requiring a prior 5-minute write or request flag and no 1-hour writes. At reuse p, compare W × 5m price to (W − pC) × 1h price + pC × read price per model. Other requests and behavior changes are omitted.')}</p>`+
     `<p><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noreferrer">${t('官方单价','Official rates')} ↗</a> · <a href="https://code.claude.com/docs/en/prompt-caching" target="_blank" rel="noreferrer">${t('缓存文档','Cache docs')} ↗</a> · <a href="https://code.claude.com/docs/en/hooks" target="_blank" rel="noreferrer">${t('钩子文档','Hooks')} ↗</a></p>`;
   const notices=`<details class="overhang"><summary>${t('图标许可','Icon licenses')} · Lucide / Feather</summary><pre class="report" tabindex="0">${esc($('#notices').textContent.trim())}</pre></details>`;
@@ -736,7 +745,7 @@ function showImport(error=''){
     <div style="margin-top:8px">${codebox('projectpath','~/.claude/projects/')}</div>
     <p class="note" style="margin-top:8px">Windows · <code>%USERPROFILE%&#92;.claude&#92;projects</code></p></div>
     <p class="note icontext">${icon('lock')}<span>${t('只在此页面内处理，不会上传。成功导入将替换当前日志。大目录建议按项目拆分，支持多选 .jsonl。','Processed inside this page with no uploads. A successful import replaces current logs. Choose individual projects for large directories. Multiple .jsonl files are supported.')}</span></p>`,'',
-    `${link('privacy',t('隐私说明','Privacy'),'')}${button('demo',t('载入示例','Load sample'),'beaker','btn sm')}`);
+    `${link('privacy',t('隐私说明','Privacy'),'')}${button('clockdemo',t('305 秒样例','305 s sample'),'','btn sm')}${button('demo',t('载入示例','Load sample'),'beaker','btn sm')}`);
 }
 function snapshot(){return R.pack(data,c,s,demo);}
 let exportFormat='md';
@@ -810,7 +819,7 @@ async function parseInput(files,token){
     if(!loaded.rows.length){
       showImport(t(`没有找到可计量的 assistant 调用。已扫描 ${n(loaded.stats.lines)} 行，${n(loaded.stats.bad)} 行格式异常，${n(loaded.stats.invalidTime)} 行时间无效。原数据已保留。`,`No measurable assistant calls in ${n(loaded.stats.lines)} lines. ${n(loaded.stats.bad)} malformed, ${n(loaded.stats.invalidTime)} invalid timestamps. Previous data kept.`));return;
     }
-    if(loaded.stats.fixtures&&loaded.stats.fixtures!==loaded.stats.files){
+    if(loaded.stats.mixedFixtures||loaded.stats.fixtures&&loaded.stats.fixtures!==loaded.stats.files){
       showImport(t('示例和其他日志不能混合分析，请分开选择文件。','Keep sample files separate from other logs. Select one type at a time.'));return;
     }
     useData(loaded,loaded.stats.fixtures>0);
@@ -887,14 +896,18 @@ function render(top=false){
     return;
   }
   const filterable=['home','cache','sessions'].includes(page);
-  const tools=page==='cache'&&cacheSession?'<div class="filters"><span>'+t('仅此完整会话','Full session')+'　'+cacheSession+'　'+esc(projectMap.get(cacheRows()[0].project))+'</span><div class="actions">'+button('nav-trace',t('返回时间线','Timeline'),'traces','link')+button('cache-back',t('按观察组试算','Use target group'),'x','btn sm')+'</div></div>':filterable?filters():'';
-  root.innerHTML=titleblock()+qualityBox()+tools+({home:dashboard,sessions:sessionsPane,cache:cachePane,guard:guardPane,team:teamPane})[page]();
+  const tools=page==='cache'&&cacheSession?'<div class="filters"><span>'+t('仅此完整会话','Full session')+'　'+cacheSession+'　'+esc(projectMap.get(cacheScope()[0].project))+'</span><div class="actions">'+button('nav-trace',t('返回时间线','Timeline'),'traces','link')+button('cache-back',t('按观察组试算','Use target group'),'x','btn sm')+'</div></div>':filterable?filters():'';
+  const body=({home:dashboard,sessions:sessionsPane,cache:cachePane,guard:guardPane,team:teamPane})[page]();
+  root.innerHTML=titleblock()+qualityBox()+tools+body;
   if(top)window.scrollTo(0,0);
   drawPlot();
 }
 function jump(where,chip='all'){
   if(where!=='cache')cacheSession='';
-  if(where==='cache'){cacheMode='suspect';cacheStart=0;}
+  if(where==='cache'){
+    cacheKind=cacheTrack='';cacheMode='suspect';cacheStart=0;
+  }
+  if(where!=='trace')cacheReturn=null;
   if(where==='guard')guardPage=0;
   closeModal();page=where;sessionFilter=chip;group='B';query='';index=0;sortedBy=metric;descending=true;render(true);
 }
@@ -904,9 +917,14 @@ function action(k,btn){
   if(panelAction(k))return;
   if(k==='close'){closeModal();return;}
   if(k.startsWith('tr-'))return traceAction(k.slice(3),btn);
-  if(k==='cache-back'){cacheStart=0;cacheMode='suspect';cacheSession='';render();return;}
+  if(k==='cache-back'){cacheKind=cacheTrack='';cacheStart=0;cacheMode='suspect';cacheSession='';render();return;}
   if(k.startsWith('look-')){
-    const row=data.rows[Number(k.slice(5))];if(row)jumpTrace(row);return;
+    const row=data.rows[Number(k.slice(5))];
+    if(row){
+      cacheReturn=page==='cache'?{where:cacheSession,kind:cacheKind,track:cacheTrack,mode:cacheMode,start:cacheStart,link:k}:null;
+      jumpTrace(row);
+    }
+    return;
   }
   if(k.startsWith('pin-'))return pinBar(Number(k.slice(4)));
   if(k==='bin-clear')return pinBar(-1);
@@ -920,6 +938,12 @@ function action(k,btn){
     return;
   }
   if(k==='lang'){lang=t('en','zh');render();return;}
+  if(k==='nav-cache'&&page==='trace'&&cacheReturn){
+    ({where:cacheSession,kind:cacheKind,track:cacheTrack,mode:cacheMode,start:cacheStart}=cacheReturn);
+    const link=cacheReturn.link;cacheReturn=null;page='cache';closeModal();render();
+    const back=$('.cache-log button[data-action="'+link+'"]');
+    back?.scrollIntoView({block:'nearest'});back?.focus({preventScroll:true});return;
+  }
   if(k.startsWith('nav-')){cacheSession='';return jump(k.slice(4));}
   if(k==='sub-list'||k==='pause-list')return jump('sessions',k==='sub-list'?'sub':'pause');
   if(k.startsWith('metric-')){
@@ -937,12 +961,22 @@ function action(k,btn){
   if(k==='import')return showImport();
   if(k==='pick-files')return $('#files').click();
   if(k==='pick-folder')return $('#folders').click();
+  if(k==='clockdemo'||k==='loadclock'){
+    if(k==='clockdemo'&&(!demo||teamFiles.length))return show('confirm',t('载入 305 秒样例？','Load 305 s sample?'),
+      `<p>${t('这会替换内存中的分析和团队汇总。磁盘上的文件不会改变。','This replaces in-memory results and team reports. Files on disk stay unchanged.')}</p>`,'',
+      button('close',t('取消','Cancel'),'','btn sm')+button('loadclock',t('载入样例','Load sample'),'beaker','btn primary sm'));
+    const sample=clockDemo(E);
+    useData(sample,true);prepareTrace(sample.rows[1].sid,sample.rows[1]);render(true);
+    if(floatingInspect())visibleInspector(true);
+    return;
+  }
   if(k==='clear'||k==='demo'){
     if(!demo||teamFiles.length)return show('confirm',t('替换内存中的结果？','Replace in-memory results?'),`<p class="helptext">${t('当前分析和团队汇总将被清除，并重新载入模拟数据。磁盘上的文件不会被修改。','Current analysis and team summaries will be cleared and replaced with sample logs. Files on disk stay unchanged.')}</p>`,'',
       button('close',t('取消','Cancel'),'','btn sm')+button('reload',t('清空并载入示例','Clear and load sample'),'back','btn primary sm'));
     return useData(demoData(E),true);
   }
   if(k==='reload'){useData(demoData(E),true);notify(t('已清空本地结果','Local results cleared'));return;}
+  if(k==='export'&&page==='cache'&&cacheScope().length)return gapPreview();
   if(k==='export'){exportFormat=page==='team'?'json':'md';return showExport();}
   if(k.startsWith('format-')){exportFormat=k.slice(7);return showExport();}
   if(k==='save-note'&&pop==='trace-note')return download('branchlight-'+(demo?'sample-':'')+'trace.md',$('#trace-note').textContent,'text/markdown');
@@ -1007,6 +1041,15 @@ document.addEventListener('input',ev=>{
 document.addEventListener('change',ev=>{
   const el=ev.target;
   if(el.id==='files'||el.id==='folders'){if(el.files.length)parseInput([...el.files]);return;}
+  if(el.id==='only-logged'){
+    loggedOnly=el.checked;cacheStart=0;render();$('#only-logged')?.focus({preventScroll:true});return;
+  }
+  if(el.id==='cache-track'){
+    cacheTrack=el.value;cacheMode='suspect';cacheStart=0;render();$('#cache-track')?.focus({preventScroll:true});return;
+  }
+  if(el.id==='cache-kind'){
+    cacheTrack='';cacheKind=el.value;cacheStart=0;render();$('#cache-kind')?.focus({preventScroll:true});return;
+  }
   if(el.id==='workflow'){runPolicy.workflow=el.checked;render();return;}
   const k=el.dataset.field;if(!k)return;
   if(k==='metric'){metric=el.value;sortedBy=metric;descending=true;}
@@ -1019,7 +1062,7 @@ document.addEventListener('change',ev=>{
       s[k]=old;el.value=old;notify(t('请选择有效且不重叠的两个日期区间。','Choose two valid, non-overlapping date windows.'));return;
     }
   }
-  index=0;render();
+  index=0;cacheStart=0;render();
 });
 function isDrag(ev){return (ev.dataTransfer?.types||[]).includes('Files');}
 function dragView(show){

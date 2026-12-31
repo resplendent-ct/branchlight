@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix='branchlight-build-', dir=dest.parent) a
     plist=dict(CFBundleName='Branchlight',CFBundleDisplayName='Branchlight',
                CFBundleIdentifier='dev.branchlight.local',CFBundleIconFile='Branchlight.icns',
                CFBundleExecutable='Branchlight',CFBundlePackageType='APPL',
-               CFBundleVersion='1',CFBundleShortVersionString='1.0',CFBundleInfoDictionaryVersion='6.0',
+               CFBundleVersion='2',CFBundleShortVersionString='1.1.0',CFBundleInfoDictionaryVersion='6.0',
                CFBundleDevelopmentRegion='zh_CN',CFBundleLocalizations=['zh-Hans','en'],
                LSMinimumSystemVersion='14.0',NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',
                NSHumanReadableCopyright='Branchlight · Local Claude Code usage analysis')

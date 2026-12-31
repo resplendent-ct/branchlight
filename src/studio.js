@@ -64,7 +64,7 @@ function drawNav(){
     <div class="desk-trailing">${tab('export',t('导出','Export'),'share','','save-report')}${here?tab('tr-inspect',t('检查器','Inspector'),'panel',pressed(showInspector)):''}
       <i class="tool-edge"></i>${button('lang',t('EN','中文'),'','language-mode',`aria-label="${t('Switch to English','切换中文')}"`)}</div></div>`;
   $('#footer').innerHTML=`<div class="console-foot">
-    <div class="app-signature">${icon('stamp')}<span>Branchlight</span><span class="app-version">1.0</span></div>
+    <div class="app-signature">${icon('stamp')}<span>Branchlight</span><span class="app-version">1.1</span></div>
     <nav class="workspace-tabs" aria-label="${t('工作区','Workspace')}">${Object.entries(keys).map(([k,v])=>button('nav-'+k,`<span>${v}</span>`,pageGlyph[k],'page-tab',`aria-label="${v}" title="${v}${document.documentElement.dataset.native?'　⌘'+(Object.keys(keys).indexOf(k)+1):''}"  ${page===k?'aria-current="page"':''}`)).join('')}</nav>
     <div class="app-end">${button('privacy',`<span>${t('本机解析','Local only')}</span>`,'lock','status-privacy',`aria-label="${t('本机解析与隐私','Privacy')}"`)}
     ${iButton('origins','branch',t('对应的 GitHub Issue','Related GitHub issues'))}${iButton('method','info',t('计算方法','Method'))}${iButton('help','settings',t('使用帮助与外观','Settings and help'))}</div>
@@ -95,13 +95,13 @@ function tracePane(){
   const player=`<div class="transport">
     <div class="tr-time" id="viewer-stamp"></div>
     <div class="play-cluster">
-      ${b('previous','toFirst',t('上一次停顿　⇧ ←','Previous gap  ⇧ ←'),null,!tr.pauses.length?'disabled':'')}
+      ${b('previous','toFirst',t('上一次疑似重写　⇧ ←','Previous possible rewrite  ⇧ ←'),null,!tr.pauses.length?'disabled':'')}
       ${b('stepback','stepL',t('上一条　←','Previous call  ←'))}
       ${b('reverse','reverse',t('向前回看　J','Review backwards  J'),false)}
       ${b('pause','stopRun',t('停止　K','Stop  K'))}
       ${b('run','play',t('顺序回放　L / 空格','Play through calls  L / Space'),false)}
       ${b('step','stepR',t('下一条　→','Next call  →'))}
-      ${b('following','toLast',t('下一次停顿　⇧ →','Next gap  ⇧ →'),null,!tr.pauses.length?'disabled':'')}
+      ${b('following','toLast',t('下一次疑似重写　⇧ →','Next possible rewrite  ⇧ →'),null,!tr.pauses.length?'disabled':'')}
     </div>
     <div class="play-options">${b('loop','loop',t('循环回放','Loop review'),studio.loop)}
       <label class="rate-pick" title="${t('按调用条数回放','Advance by call count')}"><select id="review-rate" aria-label="${t('回放速度，每秒调用数','Review rate in calls per second')}">${[1,2,4,8].map(x=>`<option value="${x}" ${studio.rate===x?'selected':''}>${x}${t(' 条/秒',' calls/s')}</option>`).join('')}</select>${icon('chev')}</label>
@@ -235,14 +235,14 @@ function renderLibrary(reveal=false){
   }
 }
 function detailTools(){
-  const total=tr.inRangeIDs.length,gaps=tr.inRangeIDs.filter(i=>tr.rows[i].pause).length;
+  const total=tr.inRangeIDs.length,gaps=tr.inRangeIDs.filter(i=>tr.rows[i].rewrite).length;
   const only=tr.scope!=='all'&&tr.scope!=='gaps';
   const table=studio.display==='list';
   const action=(key,title,ico,qty,selected,off=false)=>button('tr-'+key,`<span>${title}</span>${qty!=null?`<span class="num-tab">${qty}</span>`:''}`,ico,'monitor-tab',`${pressed(selected)} ${off?'disabled':''}`);
   $('#detail-tools').innerHTML=`<div class="monitor-tabs">
   ${action('monitor',t('用量监看','Monitor'),'meters',null,!table)}
   ${action('all',t('调用记录','Calls'),'logbook',n(total),table&&!only&&tr.scope==='all')}
-  ${action('gaps',t('停顿后写入','After gaps'),'',n(gaps),table&&tr.scope==='gaps',!gaps&&tr.scope!=='gaps')}
+  ${action('gaps',t('疑似重写','Possible rewrites'),'',n(gaps),table&&tr.scope==='gaps',!gaps&&tr.scope!=='gaps')}
   </div>
   <div class="scope-source">${only?button('tr-all',`${tr.scope==='main'?t('主会话','Main'):tr.scope} ${icon('x')}`,'','isolated'):tr.range?`<span class="range-time">${elapsed(tr.range.a)} – ${elapsed(tr.range.b)}</span>`:`<span>${E.date(tr.first)}</span> <span>${time(tr.first)} UTC</span>`}</div>`;
   $('#call-list').hidden=!table;
@@ -264,7 +264,7 @@ function scopeModel(width){
     low[k]=Math.max(low[k],row.w);
     high[k]=Math.max(high[k],row[field]);
     max=Math.max(max,row.w,row[field]);
-    if(row.pause)gaps[k]=1;
+    if(row.rewrite)gaps[k]=1;
   }
   const unit=10**Math.floor(Math.log10(max));
   let ceiling=Math.ceil(max/(unit/2))*unit/2;
@@ -314,6 +314,7 @@ function renderScope(){
     const stepTarget=total/Math.max(2,Math.floor(width/62)),inc=10**Math.floor(Math.log10(stepTarget));
     const step=[1,2,5,10].map(k=>Math.max(1,Math.round(k*inc))).find(v=>v>=stepTarget);
     for(let i=step;i<=total;i+=step){
+      if(i===1)continue;
       const left=(i-.5)/total*width;
       if(left<29||left>width-12)continue;
       grid+=`M${Math.round(left)+.5} 0V${height}`;
@@ -347,7 +348,7 @@ function timelineClips(lane,width,selected){
     const runs=[];
     for(const i of lane.ids){
       const ms=timeAt(i),end=runs.at(-1);
-      if(!end||ms-end.b>clipGap||tr.rows[i].pause)runs.push({a:ms,b:ms,ids:[i]});
+      if(!end||ms-end.b>clipGap||tr.rows[i].rewrite)runs.push({a:ms,b:ms,ids:[i]});
       else{end.b=ms;end.ids.push(i);}
     }
     lane.runs=runs;

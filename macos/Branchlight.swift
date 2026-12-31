@@ -132,10 +132,10 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
         view.addItem(.separator())
         action(view,t("用量监看","Usage Monitor"),"tr-monitor")
         action(view,t("调用记录","Call Log"),"tr-all")
-        action(view,t("停顿后写入","Writes After Gaps"),"tr-gaps")
+        action(view,t("疑似重写","Possible Rewrites"),"tr-gaps")
         action(view,t("标记或取消标记","Toggle Flag"),"tr-addmark")
-        action(view,t("上一次停顿","Previous Gap"),"tr-previous","[")
-        action(view,t("下一次停顿","Next Gap"),"tr-following","]")
+        action(view,t("上一次疑似重写","Previous Possible Rewrite"),"tr-previous","[")
+        action(view,t("下一次疑似重写","Next Possible Rewrite"),"tr-following","]")
         view.addItem(.separator())
         let options=view.addItem(withTitle:t("外观","Appearance"),action:nil,keyEquivalent:"")
         let styles=NSMenu(title:options.title)
@@ -183,7 +183,10 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
                 "https://github.com/anthropics/claude-code/issues/114899",
                 "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8077188708",
                 "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8062338498",
-                "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8140560680"]
+                "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8140560680",
+                "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8194175121",
+                "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8255996387",
+                "https://github.com/anthropics/claude-code/issues/120261#issuecomment-8177096144"]
             if action.navigationType == .linkActivated && docs.contains(url.absoluteString) && !verify {
                 NSWorkspace.shared.open(url)
             }
@@ -335,7 +338,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             try await verifyJS("workspace switcher","document.querySelectorAll('#footer .page-tab').length===6 && document.querySelector('#footer .page-tab[aria-current=page]').dataset.action==='nav-trace'")
             try await verifyJS("library, scope and clips","document.querySelectorAll('.take').length>=9 && document.querySelector('#scope-plot svg .scope-a').getAttribute('d').length>35 && document.querySelectorAll('.run-clip').length>13 && !!document.querySelector('.is-current')")
             try await verifyJS("default dark console","document.documentElement.dataset.appearance==='dark' && document.querySelector('#bench .viewer-desk').clientHeight>200")
-            try await verifyJS("timeline and linked inspector","document.querySelectorAll('.lane').length==13 && document.getElementById('trace-source').textContent=='agent-a56.jsonl:12' && getComputedStyle(document.querySelector('#header')).visibility=='visible'")
+            try await verifyJS("timeline and linked inspector","document.querySelectorAll('.lane').length==13 && document.getElementById('trace-source').textContent=='agent-a56.jsonl:23' && getComputedStyle(document.querySelector('#header')).visibility=='visible'")
             if let dir=ProcessInfo.processInfo.environment["BRANCHLIGHT_VERIFY_DIR"]{
                 let dst=URL(fileURLWithPath:dir,isDirectory:true)
                 if let frame=window.contentView?.superview,let rep=frame.bitmapImageRepForCachingDisplay(in:frame.bounds){
@@ -352,6 +355,10 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             send("appearance-dark");await waitForState { self.skin=="dark" }
             expect("native dark appearance",skin=="dark" && window.appearance?.name == .darkAqua)
             try await verifyJS("dark timeline","document.documentElement.classList.contains('night') && getComputedStyle(document.body).backgroundColor=='rgb(30, 31, 33)'")
+            _=try await js("document.querySelector('[data-action=tr-timeinfo]').click()")
+            await waitForState { self.busy }
+            try await verifyJS("request source and duration", "document.querySelector('.timing-lines').textContent.includes('agent-a56.jsonl:22') && document.querySelector('.timing-measures').textContent.includes('05:26.099')")
+            send("escape");await waitForState { !self.busy }
             send("tr-addmark");await waitForState()
             try await verifyJS("review flag","document.querySelector('#mark-count').textContent==='1' && !!document.querySelector('.scale-flag')")
             send("tr-addmark");send("tr-gaps");await waitForState()
@@ -367,7 +374,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             send("toggle");await waitForState()
             expect("inspector toggle", !inspecting);send("toggle");await waitForState()
             _=try await js("document.querySelector('[data-action=copy-trace-source]').click()")
-            await waitForState();expect("explicit copy bridge",received["clipboard"]=="agent-a56.jsonl:12")
+            await waitForState();expect("explicit copy bridge",received["clipboard"]=="agent-a56.jsonl:23")
             _=try await js("document.querySelector('[data-action=tr-note]').click()")
             await waitForState()
             _=try await js("document.querySelector('[data-action=copy-trace-note]').click()")
@@ -385,6 +392,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
                 expect("workspace \(i+1)",slot==i && !english)
             }
             send("nav-cache");await waitForState { self.slot==3 }
+            try await verifyJS("three gap clocks", "document.querySelectorAll('.clock-matrix tbody tr').length===3 && document.querySelector('#cache-kind').options.length===4")
             _=try await js("document.querySelector('[data-action=summary-gaps]').click()")
             await waitForState { self.busy }
             _=try await js("document.querySelector('[data-action=save-gaps]').click()")
@@ -402,11 +410,22 @@ final class Controller: NSObject, NSApplicationDelegate, WKUIDelegate,
             expect("Markdown bridge",received["branchlight-sample-review.md"]?.contains("5,382,432") == true)
             _=try await js("document.querySelector('[data-action=format-json]').click();document.querySelector('[data-action=save-export]').click()")
             await waitForState()
-            expect("JSON bridge",received["branchlight-sample-summary.json"]?.contains("branchlight/1") == true)
+            expect("JSON bridge",received["branchlight-sample-summary.json"]?.contains("branchlight/2") == true)
             send("escape");await waitForState { !self.busy };send("nav-guard");await waitForState { self.slot==4 }
             _=try await js("document.querySelector('[data-action=guard-download]').click()")
             await waitForState()
             expect("observe launcher bridge",received["branchlight_observe_3_8_wf.py"]?.contains("\"observe\": True") == true)
+            send("import");await waitForState { self.busy }
+            _=try await js("document.querySelector('#dialog [data-action=clockdemo]').click()")
+            await waitForState { self.slot==0 && !self.busy }
+            try await verifyJS("slow reply sample", "document.querySelector('.gap-slot').textContent.includes('16 ms') && document.querySelector('.reply-slot').textContent.includes('05:05.022')")
+            send("nav-cache");await waitForState { self.slot==3 }
+            _=try await js("document.querySelector('[data-action=rangeview-diff]').click()")
+            try await verifyJS("mismatched clocks", "document.querySelectorAll('.cache-log tbody tr').length===2 && document.querySelector('.cache-log').textContent.includes('23,750')")
+            _=try await js("document.querySelector('[data-action=rangeview-cell_request_window]').click()")
+            try await verifyJS("clock drill down", "document.querySelectorAll('.cache-log tbody tr').length===3 && document.querySelector('.full-delta').textContent.includes('+$0.05')")
+            _=try await js("document.querySelector('#only-logged').click();document.querySelector('[data-action=rangeview-eligible]').click()")
+            try await verifyJS("strict modeling", "document.querySelectorAll('.cache-log tbody tr').length===1 && document.querySelector('.full-delta').textContent.includes('+$0.19')")
             send("nav-team");await waitForState { self.slot==5 }
             _=try await js("document.querySelector('[data-action=sample-team]').click()");await waitForState()
             send("print");await waitForState()

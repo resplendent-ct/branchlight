@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -41,7 +42,7 @@ class GapMock(Mock):
             phase = 'child-' + str(server.child)
             tokens = 24000
             if server.child < 3:
-                if server.child == 2:
+                if server.child == 2 and server.delay:
                     print("Waiting", server.delay, "seconds before the second synthetic child response.", flush=True)
                     time.sleep(server.delay)
                 blocks = [dict(type='tool_use', id='toolu_local_read_' + str(it), name='Read',
@@ -57,12 +58,12 @@ class GapMock(Mock):
         return blocks, usage
 
 
-def run(root, delay):
+def run(root, delay, tool_wait):
     cli = shutil.which('claude')
     if not cli or not shutil.which('node'):
         raise RuntimeError('Install Claude Code CLI and Node.js 20+ for this optional test.')
     srv = ThreadingHTTPServer(('127.0.0.1', 0), GapMock)
-    srv.idx, srv.child, srv.delay = 0, 0, delay
+    srv.idx, srv.child, srv.delay = 0, 0, 0 if tool_wait else delay
     srv.incoming, srv.lock, srv.child_requests = [], threading.Lock(), []
     project, home, cfg = [root / k for k in ['project', 'home', 'config']]
     for folder in (project, home, cfg):
@@ -77,36 +78,62 @@ def run(root, delay):
         print(subprocess.check_output([cli, '--version'], cwd=project, env=env, text=True, timeout=15).strip(), flush=True)
         args = [cli, '-p', 'GAP_LAB_START', '--model', 'claude-sonnet-4-6', '--tools', 'Agent,Read',
                 '--disable-slash-commands', '--output-format', 'json', '--max-turns', '5']
+        if tool_wait:
+            print("Waiting", delay, "seconds in the first Read hook before the second request.", flush=True)
+            # Temporary, test-only hook. No user settings or projects are touched.
+            hook = root / 'hold.py'
+            hook.write_text("import json,sys,time\n"
+                            "if json.load(sys.stdin)['tool_input']['file_path'].endswith('file1.txt'):\n"
+                            f"    time.sleep({delay})\n")
+            command = shlex.join([sys.executable, '-I', str(hook)])
+            hooks = [dict(type='command', command=command, timeout=delay+30)]
+            args += ['--settings', json.dumps(dict(hooks=dict(PreToolUse=[dict(matcher='Read', hooks=hooks)])))]
         job = subprocess.run(args, cwd=project, env=env, text=True, capture_output=True, timeout=delay + 100)
         assert job.returncode == 0, 'Local CLI did not complete.'
         result = json.loads(job.stdout)
         assert result.get('result') == 'STUB_DONE' and not result.get('is_error')
-        check = """
+        check = r"""
 const path=require('node:path'),fs=require('node:fs');
-const E=require(process.argv[1]),root=process.argv[2],c=E.newCollector();
-for(const f of fs.readdirSync(root,{recursive:true}).filter(f=>f.endsWith('.jsonl'))){
-  c.begin(f);
-  for(const line of fs.readFileSync(path.join(root,f),'utf8').split('\\n'))c.accept(line);
+const E=require(process.argv[1]),root=process.argv[2];
+function scan(removeRequests){
+  const c=E.newCollector();
+  for(const f of fs.readdirSync(root,{recursive:true}).filter(f=>f.endsWith('.jsonl'))){
+    c.begin(f);
+    for(const line of fs.readFileSync(path.join(root,f),'utf8').split('\n')){
+      if(line.trim()&&(!removeRequests||JSON.parse(line).type!=='api-request'))c.accept(line);
+    }
+  }
+  const d=c.finish(),steps=d.rows.filter(r=>r.aid);
+  return {agents:E.aggregate(steps).agents,gaps:E.pauseStats(steps),
+    steps:steps.map(r=>({source:r.clock,request:r.interval,afterReply:r.idleGap,reply:r.replyGap,
+      read:r.r,write:r.w,rewrite:r.rewrite,candidate:r.candidate}))};
 }
-const d=c.finish(),steps=d.rows.filter(r=>r.aid);
-console.log(JSON.stringify({agents:E.aggregate(steps).agents,childCalls:steps.length,
-  gaps:E.pauseStats(steps),steps:steps.map(r=>[r.interval,r.w,r.r,r.candidate])}));
+console.log(JSON.stringify({full:scan(false),legacy:scan(true)}));
 """
         output = subprocess.check_output(['node', '-e', check, str(BASE / 'src' / 'engine.js'), str(cfg / 'projects')], text=True)
-        print(output.strip(), flush=True)
         parsed = json.loads(output)
-        assert parsed['agents'] == 1 and parsed['childCalls'] == 3
         assert len(srv.child_requests) == 3, 'Unexpected extra request or retry'
-        elapsed = (srv.child_requests[1] - srv.child_requests[0]) / 1e6
-        logged = parsed['steps'][1][0]
-        print(f'First to second child request, measured inside the mock: {elapsed:.1f} ms')
-        print(f'First to second assistant timestamp in the CLI file: {logged} ms')
-        assert 0 <= elapsed < 300_000
-        assert logged >= delay * 1000
-        assert [x[1:3] for x in parsed['steps']] == [[24000, 0], [24000, 0], [250, 23750]]
-        expected = int(delay >= 300)
-        assert parsed['gaps'] == dict(gaps=expected, underHour=expected, flagged=expected, eligible=expected)
-        assert parsed['steps'][1][3] == expected * 24000
+        observed = [(b - a) / 1e6 for a,b in zip(srv.child_requests, srv.child_requests[1:])]
+        print("Milliseconds between arrivals at the local stub:", *(round(i, 1) for i in observed))
+        assert all(abs(ms-(delay*1000 if i==(0 if tool_wait else 1) else 0))<15000
+                   for i,ms in enumerate(observed)), 'Check tool hook support and system load'
+        for view in ['full', 'legacy']:
+            steps = parsed[view]['steps']
+            print(view, '·', json.dumps(steps, separators=(',', ':')), flush=True)
+            assert parsed[view]['agents'] == 1 and len(steps) == 3
+            sources = [x['source'] for x in steps]
+            assert sources == (['user', 'tool', 'tool'] if view=='legacy' else ['api']*3), sources
+            assert [(x['write'],x['read']) for x in steps] == [(24000,0),(24000,0),(250,23750)]
+            assert [x['rewrite'] for x in steps] == [False, True, False]
+            for pair, x in enumerate(steps[1:]):
+                # This checks bucket placement, not clock synchronization.
+                assert (x['request'] >= 300000) == (observed[pair] >= 300000)
+                assert (x['reply'] >= 300000) == bool(pair==0 and delay>=300)
+                assert (x['afterReply'] >= 300000) == bool(pair==0 and tool_wait and delay>=300)
+            expected = int(delay >= 300)
+            modeled = expected if tool_wait else 0
+            assert parsed[view]['gaps'] == dict(gaps=expected, underHour=expected, flagged=modeled, eligible=modeled)
+            assert [x['candidate'] for x in steps] == [0, modeled*24000, 0]
         print('PASS · real CLI timestamps, synthetic counters. No remote cache behavior was tested.', flush=True)
     finally:
         srv.shutdown()
@@ -117,6 +144,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--loopback', action='store_true', required=True, help='Use temporary local mock responses.')
     parser.add_argument('--wait', action='store_true', help='Insert a real 305 second pause instead of the short control.')
+    parser.add_argument('--tool', action='store_true', help='Place the delay before Read, instead of inside the response.')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='branchlight-cache-') as tmp:
-        run(Path(tmp), 305 if args.wait else 0)
+        run(Path(tmp), 305 if args.wait else 0, args.tool)
